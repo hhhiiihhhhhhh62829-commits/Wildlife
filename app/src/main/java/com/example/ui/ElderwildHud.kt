@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,14 +52,15 @@ import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -80,12 +82,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -116,6 +121,7 @@ fun ElderwildHud(
     onToggleMute: () -> Unit,
     onResume: () -> Unit,
     onExit: () -> Unit,
+    onRetryLoad: () -> Unit,
     onDismissHint: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -475,6 +481,15 @@ fun ElderwildHud(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Image(
+                            painter = painterResource(R.drawable.elderwild_app_icon_1797172206389),
+                            contentDescription = stringResource(R.string.cd_game_logo),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(1.4.dp, ElderGold.copy(alpha = 0.85f), RoundedCornerShape(18.dp)),
+                        )
                         Text(
                             text = stringResource(R.string.pause_title),
                             style = MaterialTheme.typography.titleLarge,
@@ -546,7 +561,9 @@ fun ElderwildHud(
             }
         }
 
-        // Initial World Awakening Overlay
+        }
+
+        // Initial World Awakening Overlay (full-bleed splash banner + crest + progress/retry)
         AnimatedVisibility(
             visible = !state.isWorldReady,
             enter = fadeIn(),
@@ -554,46 +571,133 @@ fun ElderwildHud(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                ElderForestDeep.copy(alpha = 0.92f),
-                                ElderObsidian.copy(alpha = 0.98f),
-                            ),
-                        ),
-                    ),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
+                Image(
+                    painter = painterResource(R.drawable.img_elderwild_banner_1797172207692),
+                    contentDescription = stringResource(R.string.cd_splash_art),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    ElderObsidian.copy(alpha = 0.58f),
+                                    ElderForestDeep.copy(alpha = 0.72f),
+                                    ElderObsidian.copy(alpha = 0.90f),
+                                ),
+                            ),
+                        ),
+                )
                 Column(
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Image(
+                        painter = painterResource(R.drawable.elderwild_app_icon_1797172206389),
+                        contentDescription = stringResource(R.string.cd_game_logo),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .border(1.8.dp, ElderGold, RoundedCornerShape(24.dp)),
+                    )
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
                         color = ElderGold,
                     )
                     Text(
                         text = stringResource(R.string.world_subtitle),
                         style = MaterialTheme.typography.labelMedium,
-                        color = ElderMutedSage,
+                        color = ElderParchment.copy(alpha = 0.85f),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    CircularProgressIndicator(
-                        color = ElderGold,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(32.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.loading_realm),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ElderParchment.copy(alpha = 0.8f),
-                    )
+                    if (state.engineError != null) {
+                        Surface(
+                            color = ElderObsidian.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, ElderAmber.copy(alpha = 0.75f)),
+                            modifier = Modifier.testTag("engine_error_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.loading_error_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ElderAmber,
+                                )
+                                Text(
+                                    text = state.engineError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ElderParchment.copy(alpha = 0.9f),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Button(
+                                    onClick = onRetryLoad,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ElderGold,
+                                        contentColor = ElderObsidian,
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("retry_load_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_retry),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val progressFraction = (state.loadingProgress / 100f).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { progressFraction },
+                            color = ElderGold,
+                            trackColor = ElderObsidian.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .width(260.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .testTag("loading_progress_bar"),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = state.loadingStage.ifEmpty { stringResource(R.string.loading_realm) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ElderParchment.copy(alpha = 0.9f),
+                            )
+                            Text(
+                                text = "${state.loadingProgress}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ElderGold,
+                            )
+                        }
+                    }
                 }
             }
-        }
         }
     }
 }

@@ -12,16 +12,36 @@ import { WorldPropsManager } from './props.js';
 import { ExplorerController } from './player.js';
 import { WildlifeManager } from './creatures.js';
 import { ProceduralAudioEngine } from './audio.js';
-import { MESHY_URLS, loadMeshyScript, instantiateMeshyEngine } from './meshyAdapter.js';
+import { MESHY_URLS, loadMeshyScript } from './meshyAdapter.js';
 
 window.THREE = THREE;
 
+let worldReadySent = false;
+
+function reportProgress(pct, stage) {
+  try {
+    window.AndroidBridge?.onLoadProgress?.(Math.round(pct), String(stage || ''));
+  } catch (_) {}
+}
+
+function reportEngineError(err) {
+  const msg = (err && (err.message || err.reason?.message || String(err))) || 'WebGL initialization failed';
+  console.error('ELDERWILD error:', msg, err);
+  if (!worldReadySent) {
+    try {
+      window.AndroidBridge?.onEngineError?.(msg);
+    } catch (_) {}
+  }
+}
+
 window.addEventListener('error', (ev) => {
-  console.error('ELDERWILD error:', ev?.message || ev);
+  reportEngineError(ev?.error || ev?.message || ev);
 });
 window.addEventListener('unhandledrejection', (ev) => {
   console.error('ELDERWILD unhandled rejection:', ev?.reason || ev);
 });
+
+reportProgress(15, 'Awakening WebGL2 Renderer…');
 
 const canvas = document.getElementById('game-canvas');
 
@@ -115,6 +135,7 @@ if (useComposer) {
 }
 
 // World Subsystems
+reportProgress(35, 'Sculpting Mountains & Valleys…');
 const audioEngine = new ProceduralAudioEngine();
 const skySystem = new SkyAndLightingSystem(scene, renderer, bloomPass);
 const waterManager = new WaterManager(scene);
@@ -136,10 +157,12 @@ const terrainManager = new TerrainManager(
 
 const player = new ExplorerController(scene, camera, audioEngine);
 
-terrainManager.prewarmAround(player.position.x, player.position.z, 3);
+reportProgress(65, 'Planting Ancient Forests…');
+terrainManager.prewarmAround(player.position.x, player.position.z, 1);
+reportProgress(82, 'Sowing Wind-Swayed Meadows…');
 propsManager.prewarmGrass(player.position.x, player.position.z);
 
-// Strictly integrate MeshyGraphics.js for AAA visual polish
+// Strictly integrate MeshyGraphics.js texture/AAA polish without overriding 4km Golden Hour Sky
 let meshyGraphics = null;
 let meshyHandlesRender = false;
 
@@ -148,43 +171,11 @@ async function initMeshyGraphics() {
     const loaded = await loadMeshyScript('meshy-graphics', MESHY_URLS.graphics, [
       'MeshyGraphics',
       'GraphicsEngine',
-      'MeshyPostProcessing',
     ]);
-    if (!loaded) return;
-
-    const engine = await instantiateMeshyEngine(
-      loaded,
-      [
-        [{ THREE, renderer, scene, camera, composer, bloomPass, sunLight: skySystem.sunLight, hemiLight: skySystem.hemiLight, quality: qualityMode }],
-        [renderer, scene, camera],
-        [THREE],
-        [],
-      ],
-      ['init', 'setup', 'attach', 'apply', 'configure', 'enable']
-    );
-    if (!engine) return;
-
-    meshyGraphics = engine;
-
-    for (const m of ['apply', 'setup', 'configure', 'enablePostProcessing', 'upgradeScene']) {
-      if (typeof engine[m] === 'function') {
-        try {
-          engine[m]({ THREE, renderer, scene, camera, composer, bloomPass, sunLight: skySystem.sunLight });
-        } catch (_) {
-          // Ignore incompatible arg variations
-        }
-      }
-    }
-    if (typeof engine.setQuality === 'function') {
-      try {
-        engine.setQuality(qualityMode === 'smooth' ? 'medium' : 'high');
-      } catch (_) {
-        // Ignore
-      }
-    }
-    if (typeof engine.render === 'function') {
-      meshyHandlesRender = true;
-    }
+    const Gfx = loaded ? (loaded.exportValue || loaded.module?.MeshyGraphics) : null;
+    if (!Gfx) return;
+    meshyGraphics = Gfx;
+    window.MeshyGraphicsKit = Gfx;
   } catch (_) {
     meshyGraphics = null;
     meshyHandlesRender = false;
@@ -192,6 +183,7 @@ async function initMeshyGraphics() {
 }
 
 initMeshyGraphics();
+reportProgress(94, 'Kindling Golden Hour Sun…');
 
 function applyPerformanceProfile(tier) {
   const { w, h } = getViewportSize();
@@ -457,7 +449,6 @@ let autoEvalTimer = 0;
 let autoTier = 'balanced';
 let telemetryTimer = 0;
 let beaconTimer = 0;
-let worldReadySent = false;
 let fboVerified = false;
 const probePixel = new Uint8Array(4);
 let cachedBeacons = {
@@ -502,137 +493,142 @@ function animate() {
   requestAnimationFrame(animate);
   if (isEnginePaused) return;
 
-  const dt = Math.min(0.05, clock.getDelta());
-  const elapsed = clock.elapsedTime;
+  try {
+    const dt = Math.min(0.05, clock.getDelta());
+    const elapsed = clock.elapsedTime;
 
-  totalFrames++;
-  frameCount++;
-  fpsAcc += dt;
-  if (fpsAcc >= 0.5) {
-    currentFps = Math.round(frameCount / fpsAcc);
-    frameCount = 0;
-    fpsAcc = 0;
-  }
+    totalFrames++;
+    frameCount++;
+    fpsAcc += dt;
+    if (fpsAcc >= 0.5) {
+      currentFps = Math.round(frameCount / fpsAcc);
+      frameCount = 0;
+      fpsAcc = 0;
+    }
 
-  // Adaptive Device Performance Governor in 'auto' mode
-  if (qualityMode === 'auto' && totalFrames > 90) {
-    autoEvalTimer += dt;
-    if (autoEvalTimer >= 2.2) {
-      autoEvalTimer = 0;
-      if (currentFps < 38 && autoTier !== 'smooth') {
-        autoTier = 'smooth';
-        applyPerformanceProfile('smooth');
-      } else if (currentFps >= 54 && autoTier === 'smooth') {
-        autoTier = 'balanced';
-        applyPerformanceProfile('balanced');
-      } else if (currentFps >= 57 && autoTier === 'balanced' && totalFrames > 360) {
-        autoTier = 'high';
-        applyPerformanceProfile('high');
+    // Adaptive Device Performance Governor in 'auto' mode
+    if (qualityMode === 'auto' && totalFrames > 90) {
+      autoEvalTimer += dt;
+      if (autoEvalTimer >= 2.2) {
+        autoEvalTimer = 0;
+        if (currentFps < 38 && autoTier !== 'smooth') {
+          autoTier = 'smooth';
+          applyPerformanceProfile('smooth');
+        } else if (currentFps >= 54 && autoTier === 'smooth') {
+          autoTier = 'balanced';
+          applyPerformanceProfile('balanced');
+        } else if (currentFps >= 57 && autoTier === 'balanced' && totalFrames > 360) {
+          autoTier = 'high';
+          applyPerformanceProfile('high');
+        }
       }
     }
-  }
 
-  player.update(dt, elapsed, skySystem.getFireflyGlow(), waterManager, propsManager);
-  terrainManager.update(player.position.x, player.position.z, chunkBuildBudget);
-  skySystem.update(dt, player.position);
-  waterManager.update(dt, elapsed, skySystem.getSunDirection(), skySystem.getWaterColors());
+    player.update(dt, elapsed, skySystem.getFireflyGlow(), waterManager, propsManager);
+    terrainManager.update(player.position.x, player.position.z, chunkBuildBudget);
+    skySystem.update(dt, player.position);
+    waterManager.update(dt, elapsed, skySystem.getSunDirection(), skySystem.getWaterColors());
 
-  if (meshyGraphics && typeof meshyGraphics.update === 'function') {
-    try {
-      meshyGraphics.update(dt, elapsed, camera, player.position);
-    } catch (_) {}
-  }
-
-  const playerSprintingNow =
-    player.isSprinting || player.keys.has('ShiftLeft') || player.keys.has('ShiftRight');
-  wildlife.update(
-    dt,
-    elapsed,
-    player.position,
-    skySystem.getFireflyGlow(),
-    waterManager,
-    propsManager,
-    playerSprintingNow,
-    (dmg, mobName, dirX, dirZ) => {
-      player.takeDamage(dmg, dirX, dirZ);
+    if (meshyGraphics && typeof meshyGraphics.update === 'function') {
+      try {
+        meshyGraphics.update(dt, elapsed, camera, player.position);
+      } catch (_) {}
     }
-  );
 
-  const propStatus = propsManager.update(
-    dt,
-    elapsed,
-    player.position,
-    wildlife.getStagPositions(),
-    (count) => {
-      audioEngine.playHarvestChime(true);
-      if (window.AndroidBridge && window.AndroidBridge.onShardCollected) {
-        window.AndroidBridge.onShardCollected(count);
+    const playerSprintingNow =
+      player.isSprinting || player.keys.has('ShiftLeft') || player.keys.has('ShiftRight');
+    wildlife.update(
+      dt,
+      elapsed,
+      player.position,
+      skySystem.getFireflyGlow(),
+      waterManager,
+      propsManager,
+      playerSprintingNow,
+      (dmg, mobName, dirX, dirZ) => {
+        player.takeDamage(dmg, dirX, dirZ);
       }
-    },
-    waterManager,
-    handleFruitForaged
-  );
+    );
 
-  beaconTimer += dt;
-  if (beaconTimer >= 0.35) {
-    beaconTimer = 0;
-    cachedBeacons = scanCompassBeacons(player.position.x, player.position.z);
-  }
+    const propStatus = propsManager.update(
+      dt,
+      elapsed,
+      player.position,
+      wildlife.getStagPositions(),
+      (count) => {
+        audioEngine.playHarvestChime(true);
+        if (window.AndroidBridge && window.AndroidBridge.onShardCollected) {
+          window.AndroidBridge.onShardCollected(count);
+        }
+      },
+      waterManager,
+      handleFruitForaged
+    );
 
-  const speedHoriz = Math.hypot(player.velocity.x, player.velocity.z);
-  const waterProximity = player.isInWater ? 0 : cachedBeacons.nearestPondDist;
-  audioEngine.updateAmbience(elapsed, player.position.y, speedHoriz, player.isGliding, waterProximity);
-
-  renderFrame(dt, elapsed);
-
-  if (!worldReadySent) {
-    worldReadySent = true;
-    if (window.AndroidBridge && window.AndroidBridge.onWorldReady) {
-      window.AndroidBridge.onWorldReady();
+    beaconTimer += dt;
+    if (beaconTimer >= 0.35) {
+      beaconTimer = 0;
+      cachedBeacons = scanCompassBeacons(player.position.x, player.position.z);
     }
-  }
 
-  telemetryTimer += dt;
-  if (telemetryTimer >= 0.1) {
-    telemetryTimer = 0;
-    if (window.AndroidBridge && window.AndroidBridge.onTelemetry) {
-      const h = getTerrainHeight(player.position.x, player.position.z);
-      const n = getTerrainNormal(player.position.x, player.position.z);
-      const headingDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
-      const targetMob = wildlife.getNearestMobTelemetry(player.position);
-      const payload = {
-        x: Math.round(player.position.x),
-        y: Math.round(h * 10) / 10,
-        z: Math.round(player.position.z),
-        heading: Math.round(headingDeg),
-        biome: getBiomeName(player.position.x, player.position.z, h, n.y),
-        chunks: terrainManager.getActiveChunkCount(),
-        fps: currentFps,
-        shards: propStatus.shardsCollected,
-        nearestShardDist: propStatus.nearestShard ? propStatus.nearestShard.dist : -1,
-        nearestShardBearing: propStatus.nearestShard
-          ? Math.round((((propStatus.nearestShard.angleRad * 180) / Math.PI) % 360 + 360) % 360)
-          : -1,
-        nearestPondBearing: cachedBeacons.nearestPondBearing,
-        nearestPeakBearing: cachedBeacons.nearestPeakBearing,
-        nearestHerdBearing: cachedBeacons.nearestHerdBearing,
-        firstPerson: player.firstPerson,
-        isSwimming: player.isSwimming,
-        isInWater: player.isInWater,
-        isClimbing: player.isClimbing,
-        isGliding: player.isGliding,
-        hp: Math.round(player.hp),
-        maxHp: player.maxHp,
-        hitFlash: player.hitFlashTimer > 0.15,
-        stamina: Math.round(player.stamina),
-        buffRemaining: Math.round(player.buffTimer),
-        nearbyHarvestLabel: propStatus.nearbyHarvestLabel || '',
-        foragedCount: propStatus.foragedCount || 0,
-        targetMob,
-        graphicsQuality: qualityMode,
-      };
-      window.AndroidBridge.onTelemetry(JSON.stringify(payload));
+    const speedHoriz = Math.hypot(player.velocity.x, player.velocity.z);
+    const waterProximity = player.isInWater ? 0 : cachedBeacons.nearestPondDist;
+    audioEngine.updateAmbience(elapsed, player.position.y, speedHoriz, player.isGliding, waterProximity);
+
+    renderFrame(dt, elapsed);
+
+    if (!worldReadySent) {
+      worldReadySent = true;
+      reportProgress(100, 'Realm Ready');
+      if (window.AndroidBridge && window.AndroidBridge.onWorldReady) {
+        window.AndroidBridge.onWorldReady();
+      }
     }
+
+    telemetryTimer += dt;
+    if (telemetryTimer >= 0.1) {
+      telemetryTimer = 0;
+      if (window.AndroidBridge && window.AndroidBridge.onTelemetry) {
+        const h = getTerrainHeight(player.position.x, player.position.z);
+        const n = getTerrainNormal(player.position.x, player.position.z);
+        const headingDeg = (((-player.yaw * 180) / Math.PI) % 360 + 360) % 360;
+        const targetMob = wildlife.getNearestMobTelemetry(player.position);
+        const payload = {
+          x: Math.round(player.position.x),
+          y: Math.round(h * 10) / 10,
+          z: Math.round(player.position.z),
+          heading: Math.round(headingDeg),
+          biome: getBiomeName(player.position.x, player.position.z, h, n.y),
+          chunks: terrainManager.getActiveChunkCount(),
+          fps: currentFps,
+          shards: propStatus.shardsCollected,
+          nearestShardDist: propStatus.nearestShard ? propStatus.nearestShard.dist : -1,
+          nearestShardBearing: propStatus.nearestShard
+            ? Math.round((((propStatus.nearestShard.angleRad * 180) / Math.PI) % 360 + 360) % 360)
+            : -1,
+          nearestPondBearing: cachedBeacons.nearestPondBearing,
+          nearestPeakBearing: cachedBeacons.nearestPeakBearing,
+          nearestHerdBearing: cachedBeacons.nearestHerdBearing,
+          firstPerson: player.firstPerson,
+          isSwimming: player.isSwimming,
+          isInWater: player.isInWater,
+          isClimbing: player.isClimbing,
+          isGliding: player.isGliding,
+          hp: Math.round(player.hp),
+          maxHp: player.maxHp,
+          hitFlash: player.hitFlashTimer > 0.15,
+          stamina: Math.round(player.stamina),
+          buffRemaining: Math.round(player.buffTimer),
+          nearbyHarvestLabel: propStatus.nearbyHarvestLabel || '',
+          foragedCount: propStatus.foragedCount || 0,
+          targetMob,
+          graphicsQuality: qualityMode,
+        };
+        window.AndroidBridge.onTelemetry(JSON.stringify(payload));
+      }
+    }
+  } catch (err) {
+    reportEngineError(err);
   }
 }
 

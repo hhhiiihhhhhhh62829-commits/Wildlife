@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
                     ElderwildWebView(
                         controller = engineController,
                         onWorldReady = viewModel::onWorldReady,
+                        onLoadProgress = viewModel::onLoadProgress,
+                        onEngineError = viewModel::onEngineError,
                         onTelemetry = viewModel::onTelemetryJson,
                         onShardCollected = viewModel::onShardCollected,
                         onFruitForaged = viewModel::onFruitForaged,
@@ -97,6 +99,10 @@ class MainActivity : ComponentActivity() {
                         },
                         onExit = {
                             finish()
+                        },
+                        onRetryLoad = {
+                            viewModel.resetForRetry()
+                            engineController.reload()
                         },
                         onDismissHint = viewModel::dismissControlsHint,
                     )

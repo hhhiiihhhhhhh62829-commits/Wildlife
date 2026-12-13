@@ -38,4 +38,8 @@
     <string name="quality_auto">Auto</string>
     <string name="quality_high">AAA High</string>
     <string name="quality_smooth">Smooth</string>
+    <string name="action_retry">Retry Realm</string>
+    <string name="loading_error_title">Realm Initialization Issue</string>
+    <string name="cd_game_logo">ELDERWILD Crest</string>
+    <string name="cd_splash_art">ELDERWILD Golden Hour Valley</string>
 </resources>

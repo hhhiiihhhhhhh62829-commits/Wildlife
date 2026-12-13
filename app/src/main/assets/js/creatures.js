@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { createSeededRng, getTerrainHeight, getTerrainNormal } from './noise.js';
 import { CHUNK_SIZE } from './terrain.js';
 import {
   MESHY_URLS,
   loadMeshyScript,
-  instantiateMeshyEngine,
-  invokeMeshyBuilder,
 } from './meshyAdapter.js';
 
 export const WILDLIFE_STATES = {
@@ -180,6 +180,7 @@ export class WildlifeManager {
 
     this.meshyCharEngine = null;
     this.meshyCreatureTemplates = new Map();
+    this.glbCreatureTemplates = new Map();
     this.chunkEntities = new Map();
     this.entities = [];
     this.groundPositions = [];
@@ -245,61 +246,115 @@ export class WildlifeManager {
   }
 
   async loadMeshyCreatureGenerator() {
+    // 1. Load bundled local rigged .glb wildlife models first (instant offline load)
+    this.loadLocalWildlifeGlbs().catch(() => {});
+
+    // 2. Load MeshyCharEngine.js and sculpt organic SDF fantasy creatures
     try {
       const loaded = await loadMeshyScript('meshy-char-engine', MESHY_URLS.char, [
         'MeshyCharEngine',
         'CharacterEngine',
         'CharEngine',
       ]);
-      if (!loaded) return;
-      const engine = await instantiateMeshyEngine(
-        loaded,
-        [[{ THREE }], [THREE], []],
-        ['init', 'setup']
-      );
-      if (!engine) return;
-      this.meshyCharEngine = engine;
+      const Engine = loaded ? (loaded.exportValue || loaded.module?.MeshyCharEngine) : null;
+      if (!Engine || typeof Engine !== 'function') return;
+      this.meshyCharEngine = Engine;
 
-      // Probe MeshyCharEngine for humanoid/beast creature generation
-      for (const species of Object.keys(CREATURE_SPECS)) {
-        const spec = CREATURE_SPECS[species];
-        const hit = await invokeMeshyBuilder(
-          engine,
-          ['createCreature', 'generateCreature', 'buildCreature', 'createMonster', 'createCharacter', 'generate'],
-          {
-            THREE,
-            species,
-            name: spec.name,
-            disposition: spec.disposition,
-            height: spec.height,
-            isBird: spec.isBird,
-            castShadow: true,
+      const buildSdfCreature = (species, spec) => {
+        try {
+          const sdf = new Engine(26);
+          if (typeof sdf.addMuscleSegment !== 'function' || typeof sdf.compileBody !== 'function') {
+            return null;
           }
-        );
-        if (hit && hit.obj) {
-          hit.obj.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(hit.obj);
-          const sz = new THREE.Vector3();
-          box.getSize(sz);
-          if (sz.y > 0.05) {
-            const sc = spec.height / sz.y;
-            hit.obj.scale.multiplyScalar(sc);
+          if (species === 'moss_golem') {
+            sdf
+              .addAnatomicalVolume({ center: [0, 1.35, 0], radii: [0.46, 0.42, 0.34], blend: 0.14 })
+              .addAnatomicalVolume({ center: [0, 0.88, 0], radii: [0.28, 0.24, 0.24], blend: 0.12 })
+              .addAnatomicalVolume({ center: [0, 1.88, 0.04], radii: [0.20, 0.20, 0.20], blend: 0.10 })
+              .addMuscleSegment({ start: [-0.46, 1.48, 0], end: [-0.62, 0.82, 0.12], radiusStart: 0.16, radiusEnd: 0.19, blend: 0.10 })
+              .addMuscleSegment({ start: [0.46, 1.48, 0], end: [0.62, 0.82, 0.12], radiusStart: 0.16, radiusEnd: 0.19, blend: 0.10 })
+              .addMuscleSegment({ start: [-0.22, 0.82, 0], end: [-0.24, 0.14, 0], radiusStart: 0.16, radiusEnd: 0.14, blend: 0.09 })
+              .addMuscleSegment({ start: [0.22, 0.82, 0], end: [0.24, 0.14, 0], radiusStart: 0.16, radiusEnd: 0.14, blend: 0.09 });
+            const root = sdf.compileBody({ skinColor: 0x4d564c, boundingSize: 2.3 });
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), this.mats.golemRune);
+            core.position.set(0, 1.35, 0.32);
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), this.mats.golemRune);
+            eyeL.position.set(-0.08, 1.88, 0.21);
+            const eyeR = eyeL.clone();
+            eyeR.position.x = 0.08;
+            root.add(core, eyeL, eyeR);
+            return root;
           }
-          hit.obj.traverse((c) => {
-            if (c.isMesh) {
-              c.castShadow = true;
-              c.receiveShadow = true;
+          if (species === 'ash_wraith') {
+            sdf
+              .addAnatomicalVolume({ center: [0, 1.38, 0], radii: [0.28, 0.34, 0.20], blend: 0.11 })
+              .addAnatomicalVolume({ center: [0, 1.82, 0.02], radii: [0.16, 0.19, 0.17], blend: 0.08 })
+              .addMuscleSegment({ start: [-0.28, 1.50, 0], end: [-0.42, 0.94, 0.15], radiusStart: 0.08, radiusEnd: 0.06, blend: 0.08 })
+              .addMuscleSegment({ start: [0.28, 1.50, 0], end: [0.42, 0.94, 0.15], radiusStart: 0.08, radiusEnd: 0.06, blend: 0.08 })
+              .addMuscleSegment({ start: [0, 1.12, 0], end: [0, 0.28, -0.10], radiusStart: 0.22, radiusEnd: 0.08, blend: 0.12 });
+            if (typeof sdf.addTaperedStrand === 'function') {
+              sdf.addTaperedStrand({ points: [[-0.1, 1.95, 0], [-0.18, 2.22, -0.04]], baseRadius: 0.045, color: 0x1b1824 });
+              sdf.addTaperedStrand({ points: [[0.1, 1.95, 0], [0.18, 2.22, -0.04]], baseRadius: 0.045, color: 0x1b1824 });
             }
-          });
-          this.meshyCreatureTemplates.set(species, hit.obj);
+            const root = sdf.compileBody({ skinColor: 0x2a2433, boundingSize: 2.2 });
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), this.mats.wraithCore);
+            eyeL.position.set(-0.06, 1.82, 0.16);
+            const eyeR = eyeL.clone();
+            eyeR.position.x = 0.06;
+            const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), this.mats.wraithCore);
+            orb.position.set(0, 1.38, 0.20);
+            root.add(eyeL, eyeR, orb);
+            return root;
+          }
+          if (species === 'shadow_warg') {
+            sdf
+              .addMuscleSegment({ start: [0, 0.72, -0.45], end: [0, 0.78, 0.42], radiusStart: 0.22, radiusEnd: 0.26, blend: 0.12 })
+              .addAnatomicalVolume({ center: [0, 0.95, 0.56], radii: [0.16, 0.15, 0.22], blend: 0.09 })
+              .addMuscleSegment({ start: [-0.16, 0.68, 0.30], end: [-0.16, 0.10, 0.32], radiusStart: 0.08, radiusEnd: 0.05, blend: 0.07 })
+              .addMuscleSegment({ start: [0.16, 0.68, 0.30], end: [0.16, 0.10, 0.32], radiusStart: 0.08, radiusEnd: 0.05, blend: 0.07 })
+              .addMuscleSegment({ start: [-0.16, 0.66, -0.34], end: [-0.16, 0.10, -0.36], radiusStart: 0.09, radiusEnd: 0.05, blend: 0.07 })
+              .addMuscleSegment({ start: [0.16, 0.66, -0.34], end: [0.16, 0.10, -0.36], radiusStart: 0.09, radiusEnd: 0.05, blend: 0.07 });
+            const root = sdf.compileBody({ skinColor: 0x1d1a24, boundingSize: 1.65 });
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), this.mats.crimsonEye);
+            eyeL.position.set(-0.08, 0.99, 0.70);
+            const eyeR = eyeL.clone();
+            eyeR.position.x = 0.08;
+            root.add(eyeL, eyeR);
+            return root;
+          }
+          return null;
+        } catch (_) {
+          return null;
         }
+      };
+
+      for (const species of ['moss_golem', 'ash_wraith', 'shadow_warg']) {
+        const spec = CREATURE_SPECS[species];
+        const obj = buildSdfCreature(species, spec);
+        if (!obj) continue;
+        obj.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(obj);
+        const sz = new THREE.Vector3();
+        box.getSize(sz);
+        if (sz.y > 0.05) {
+          const sc = spec.height / sz.y;
+          obj.scale.multiplyScalar(sc);
+          obj.updateMatrixWorld(true);
+          const b2 = new THREE.Box3().setFromObject(obj);
+          obj.position.y -= b2.min.y;
+        }
+        obj.traverse((c) => {
+          if (c.isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.meshyCreatureTemplates.set(species, obj);
       }
 
-      // Upgrade live entities if MeshyCharEngine supplied custom creature meshes
       for (const ent of this.entities) {
-        if (!ent.hasMeshyModel && this.meshyCreatureTemplates.has(ent.species)) {
-          const tpl = this.meshyCreatureTemplates.get(ent.species);
-          const clone = tpl.clone(true);
+        if (!ent.hasMeshyModel && !ent.isGlb && this.meshyCreatureTemplates.has(ent.species)) {
+          const clone = this.meshyCreatureTemplates.get(ent.species).clone(true);
           while (ent.modelPivot.children.length > 0) {
             ent.modelPivot.remove(ent.modelPivot.children[0]);
           }
@@ -309,8 +364,103 @@ export class WildlifeManager {
         }
       }
     } catch (_) {
-      // Keep generated multi-jointed 3D creature rigs cleanly
+      // Keep articulated 3D creature rigs cleanly
     }
+  }
+
+  async loadLocalWildlifeGlbs() {
+    const glbMap = {
+      stag: './models/Horse.glb',
+      fox: './models/Fox.glb',
+      flamingo: './models/Flamingo.glb',
+      stork: './models/Stork.glb',
+      parrot: './models/Parrot.glb',
+    };
+    const loader = new GLTFLoader();
+
+    await Promise.all(
+      Object.entries(glbMap).map(
+        ([species, url]) =>
+          new Promise((resolve) => {
+            loader.load(
+              url,
+              (gltf) => {
+                if (gltf && gltf.scene) {
+                  const spec = CREATURE_SPECS[species];
+                  gltf.scene.updateMatrixWorld(true);
+                  const box = new THREE.Box3().setFromObject(gltf.scene);
+                  const sz = new THREE.Vector3();
+                  box.getSize(sz);
+                  if (sz.y > 0.01 && Number.isFinite(sz.y)) {
+                    const sc = spec.height / sz.y;
+                    gltf.scene.scale.multiplyScalar(sc);
+                    gltf.scene.updateMatrixWorld(true);
+                    const b2 = new THREE.Box3().setFromObject(gltf.scene);
+                    const ctr = new THREE.Vector3();
+                    b2.getCenter(ctr);
+                    gltf.scene.position.x -= ctr.x;
+                    gltf.scene.position.z -= ctr.z;
+                    if (!spec.isBird) gltf.scene.position.y -= b2.min.y;
+                  }
+                  gltf.scene.traverse((c) => {
+                    if (c.isMesh) {
+                      c.castShadow = true;
+                      c.receiveShadow = true;
+                    }
+                  });
+                  this.glbCreatureTemplates.set(species, {
+                    scene: gltf.scene,
+                    animations: gltf.animations || [],
+                  });
+
+                  // Upgrade any already-spawned entities of this species
+                  for (const ent of this.entities) {
+                    if (ent.species === species && !ent.isGlb) {
+                      const upgraded = this.instantiateGlbCreature(species);
+                      if (upgraded) {
+                        while (ent.modelPivot.children.length > 0) {
+                          ent.modelPivot.remove(ent.modelPivot.children[0]);
+                        }
+                        ent.modelPivot.add(upgraded.pivot);
+                        ent.parts = null;
+                        ent.mixer = upgraded.mixer;
+                        ent.glbActions = upgraded.actions;
+                        ent.activeGlbAction = upgraded.activeAction;
+                        ent.isGlb = true;
+                      }
+                    }
+                  }
+                }
+                resolve();
+              },
+              undefined,
+              () => resolve()
+            );
+          })
+      )
+    );
+  }
+
+  instantiateGlbCreature(species) {
+    const tpl = this.glbCreatureTemplates.get(species);
+    if (!tpl) return null;
+    const clone = SkeletonUtils.clone(tpl.scene);
+    const pivot = new THREE.Group();
+    pivot.add(clone);
+
+    let mixer = null;
+    const actions = {};
+    let activeAction = null;
+    if (tpl.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(clone);
+      for (const clip of tpl.animations) {
+        const act = mixer.clipAction(clip);
+        actions[(clip.name || 'default').toLowerCase()] = act;
+      }
+      activeAction = actions.walk || actions.run || Object.values(actions)[0] || null;
+      if (activeAction) activeAction.play();
+    }
+    return { pivot, parts: null, hasMeshyModel: false, isGlb: true, mixer, actions, activeAction };
   }
 
   /**
@@ -318,10 +468,14 @@ export class WildlifeManager {
    * joints, horns/antlers/tusks/wings, and expressive eyes for every species.
    */
   buildCreature3DModel(species) {
+    if (this.glbCreatureTemplates.has(species)) {
+      const hit = this.instantiateGlbCreature(species);
+      if (hit) return hit;
+    }
     if (this.meshyCreatureTemplates.has(species)) {
       const pivot = new THREE.Group();
       pivot.add(this.meshyCreatureTemplates.get(species).clone(true));
-      return { pivot, parts: null, hasMeshyModel: true };
+      return { pivot, parts: null, hasMeshyModel: true, isGlb: false, mixer: null, actions: null, activeAction: null };
     }
 
     const pivot = new THREE.Group();
@@ -391,6 +545,7 @@ export class WildlifeManager {
       const isStag = species === 'stag';
       const isFox = species === 'fox';
       const isBoar = species === 'boar';
+      const isWolf = species === 'wolf';
       const isWarg = species === 'shadow_warg';
       const s = isStag ? 1.05 : isBoar ? 0.85 : isWarg ? 0.98 : isFox ? 0.58 : 0.82;
 
@@ -691,6 +846,10 @@ export class WildlifeManager {
       modelPivot,
       parts: visual.parts,
       hasMeshyModel: visual.hasMeshyModel,
+      isGlb: Boolean(visual.isGlb),
+      mixer: visual.mixer || null,
+      glbActions: visual.actions || null,
+      activeGlbAction: visual.activeAction || null,
       state: spec.isBird ? WILDLIFE_STATES.SOAR_FLY : WILDLIFE_STATES.WANDER_WALK,
       heading: rng() * Math.PI * 2,
       stateTimer: 3 + rng() * 6,
@@ -857,6 +1016,7 @@ export class WildlifeManager {
     if (!list) return;
 
     for (const ent of list) {
+      if (ent.mixer) ent.mixer.stopAllAction();
       this.scene.remove(ent.root);
       const idx = this.entities.indexOf(ent);
       if (idx !== -1) this.entities.splice(idx, 1);
@@ -1040,6 +1200,7 @@ export class WildlifeManager {
             ent.root.position.z
           );
         }
+        if (ent.mixer) ent.mixer.stopAllAction();
         this.scene.remove(ent.root);
         this.entities.splice(i, 1);
         for (const list of this.chunkEntities.values()) {
@@ -1134,7 +1295,9 @@ export class WildlifeManager {
         ent.root.rotation.y = ent.heading;
         ent.modelPivot.rotation.z = -0.24;
 
-        if (ent.parts && ent.parts.wingL && ent.parts.wingR) {
+        if (ent.mixer) {
+          ent.mixer.update(dt * (1.05 + Math.sin(elapsed + ent.phase) * 0.12));
+        } else if (ent.parts && ent.parts.wingL && ent.parts.wingR) {
           const flapCycle = Math.sin(elapsed * 0.7 + ent.phase) > -0.35;
           const flap = Math.sin(elapsed * 8.5 + ent.phase) * (flapCycle ? 0.58 : 0.08);
           ent.parts.wingL.rotation.z = flap;
@@ -1365,8 +1528,24 @@ export class WildlifeManager {
       const targetPitch = headDip * 0.4 - fwdSlope * 0.45 + windupPose * -0.18;
       ent.modelPivot.rotation.x = THREE.MathUtils.lerp(ent.modelPivot.rotation.x, targetPitch, Math.min(1, dt * 8));
 
-      // Articulated Limb & Posture Animation
-      if (ent.parts) {
+      // Articulated Limb & Posture Animation (or GLB AnimationMixer for rigged wildlife)
+      if (ent.mixer) {
+        if (ent.glbActions) {
+          const desired =
+            moveSpeed > 7.0
+              ? ent.glbActions.run || ent.glbActions.walk || Object.values(ent.glbActions)[0]
+              : moveSpeed > 0.25
+                ? ent.glbActions.walk || ent.glbActions.run || Object.values(ent.glbActions)[0]
+                : ent.glbActions.survey || ent.glbActions.idle || Object.values(ent.glbActions)[0];
+          if (desired && desired !== ent.activeGlbAction) {
+            if (ent.activeGlbAction) ent.activeGlbAction.fadeOut(0.2);
+            desired.reset().fadeIn(0.2).play();
+            ent.activeGlbAction = desired;
+          }
+        }
+        const rate = moveSpeed > 0.2 ? Math.max(0.65, moveSpeed / Math.max(1, ent.baseSpeed)) : 0.35;
+        ent.mixer.update(dt * rate);
+      } else if (ent.parts) {
         const p = ent.parts;
         if (p.isBiped) {
           const swing = moveSpeed > 0.1 ? Math.sin(elapsed * (moveSpeed * 1.65) + ent.phase) * 0.55 : 0;

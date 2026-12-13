@@ -6,7 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -74,6 +76,13 @@ class ElderwildEngineController {
         eval("window.ElderwildBridge?.setPaused($paused);")
     }
 
+    fun reload() {
+        val wv = webView ?: return
+        wv.post {
+            wv.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        }
+    }
+
     private fun eval(script: String) {
         val wv = webView ?: return
         wv.post {
@@ -84,6 +93,8 @@ class ElderwildEngineController {
 
 private class ElderwildJsBridge(
     private val onWorldReady: () -> Unit,
+    private val onLoadProgress: (Int, String) -> Unit,
+    private val onEngineError: (String) -> Unit,
     private val onTelemetry: (String) -> Unit,
     private val onShardCollected: (Int) -> Unit,
     private val onFruitForaged: (String, Int) -> Unit,
@@ -92,6 +103,16 @@ private class ElderwildJsBridge(
     @JavascriptInterface
     fun onWorldReady() {
         onWorldReady.invoke()
+    }
+
+    @JavascriptInterface
+    fun onLoadProgress(percent: Int, stage: String) {
+        onLoadProgress.invoke(percent, stage)
+    }
+
+    @JavascriptInterface
+    fun onEngineError(message: String) {
+        onEngineError.invoke(message)
     }
 
     @JavascriptInterface
@@ -120,6 +141,8 @@ private class ElderwildJsBridge(
 fun ElderwildWebView(
     controller: ElderwildEngineController,
     onWorldReady: () -> Unit,
+    onLoadProgress: (Int, String) -> Unit,
+    onEngineError: (String) -> Unit,
     onTelemetry: (String) -> Unit,
     onShardCollected: (Int) -> Unit,
     onFruitForaged: (String, Int) -> Unit,
@@ -142,7 +165,6 @@ fun ElderwildWebView(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             setBackgroundColor(Color.parseColor("#0D1412"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             isFocusable = true
             isFocusableInTouchMode = true
 
@@ -162,6 +184,25 @@ fun ElderwildWebView(
                 ): WebResourceResponse? {
                     return assetLoader.shouldInterceptRequest(request.url)
                 }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError,
+                ) {
+                    if (request.isForMainFrame) {
+                        val desc = error.description?.toString() ?: "Failed to load game assets"
+                        post { onEngineError(desc) }
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail,
+                ): Boolean {
+                    post { onEngineError("WebGL renderer stopped unexpectedly") }
+                    return true
+                }
             }
 
             webChromeClient = object : WebChromeClient() {
@@ -179,6 +220,8 @@ fun ElderwildWebView(
             addJavascriptInterface(
                 ElderwildJsBridge(
                     onWorldReady = { post { onWorldReady() } },
+                    onLoadProgress = { pct, stage -> post { onLoadProgress(pct, stage) } },
+                    onEngineError = { msg -> post { onEngineError(msg) } },
                     onTelemetry = { json -> post { onTelemetry(json) } },
                     onShardCollected = { count -> post { onShardCollected(count) } },
                     onFruitForaged = { label, total -> post { onFruitForaged(label, total) } },

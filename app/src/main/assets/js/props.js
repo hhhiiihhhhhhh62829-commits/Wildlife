@@ -79,70 +79,117 @@ export class WorldPropsManager {
 
   async loadMeshyNatureEngine() {
     try {
-      const loaded = await loadMeshyScript('meshy-nature-engine', MESHY_URLS.nature, [
-        'MeshyNatureEngine',
-        'NatureEngine',
-        'MeshyNature',
+      const [loadedNature, loadedGfx] = await Promise.all([
+        loadMeshyScript('meshy-nature-engine', MESHY_URLS.nature, [
+          'MeshyNatureEngine',
+          'NatureEngine',
+          'MeshyNature',
+        ]),
+        loadMeshyScript('meshy-graphics', MESHY_URLS.graphics, ['MeshyGraphics']),
       ]);
-      if (!loaded) return;
 
-      const engine = await instantiateMeshyEngine(
-        loaded,
-        [
-          [{ THREE, scene: this.scene, quality: 'high', realistic: true }],
-          [this.scene, THREE],
-          [THREE],
-          [],
-        ],
-        ['init', 'setup', 'create', 'attach']
-      );
+      const Gfx = loadedGfx ? (loadedGfx.exportValue || loadedGfx.module?.MeshyGraphics) : null;
+      if (Gfx && typeof Gfx.createBarkTextures === 'function') {
+        try {
+          const barkTex = Gfx.createBarkTextures(256);
+          if (barkTex?.map && barkTex?.bumpMap && this.trunkMat) {
+            this.trunkMat.map = barkTex.map;
+            this.trunkMat.bumpMap = barkTex.bumpMap;
+            this.trunkMat.bumpScale = 0.06;
+            this.trunkMat.needsUpdate = true;
+          }
+        } catch (_) {}
+      }
+
+      if (!loadedNature) return;
+      const Engine = loadedNature.exportValue || loadedNature.module?.MeshyNatureEngine;
+      if (!Engine) return;
+
+      // Pass a detached staging Group so addProceduralTree does not drop meshes at world origin
+      const stagingScene = new THREE.Group();
+      let engine = null;
+      if (typeof Engine === 'function') {
+        try {
+          engine = new Engine(stagingScene);
+        } catch (_) {
+          engine = await instantiateMeshyEngine(
+            loadedNature,
+            [[stagingScene], [{ THREE, scene: stagingScene }], []],
+            ['init', 'setup']
+          );
+        }
+      }
       if (!engine) return;
-
       this.meshyNature = engine;
 
-      // Strictly query MeshyNatureEngine for realistic foliage & nature models
-      const upgradeAsset = async (typeCandidates, methodNames, spec) => {
-        for (const t of typeCandidates) {
-          const hit = await invokeMeshyBuilder(engine, methodNames, { ...spec, type: t, preset: t, THREE });
-          if (hit && hit.obj) return hit.obj;
-        }
-        return null;
-      };
-
-      const [pineObj, oakObj, willowObj, rockObj, grassObj] = await Promise.all([
-        upgradeAsset(
-          ['pine', 'pineTree', 'conifer', 'spruce'],
-          ['createPineTree', 'createTree', 'generateTree', 'buildTree', 'createAsset', 'create', 'generate'],
-          { height: 11, realistic: true, castShadow: true }
-        ),
-        upgradeAsset(
-          ['oak', 'oakTree', 'deciduous'],
-          ['createOakTree', 'createTree', 'generateTree', 'buildTree', 'createAsset', 'create', 'generate'],
-          { height: 8.5, realistic: true, castShadow: true }
-        ),
-        upgradeAsset(
-          ['willow', 'weepingWillow'],
-          ['createWillowTree', 'createTree', 'generateTree', 'buildTree', 'createAsset', 'create', 'generate'],
-          { height: 7.5, realistic: true, castShadow: true }
-        ),
-        upgradeAsset(
-          ['boulder', 'rock', 'mossRock'],
-          ['createBoulder', 'createRock', 'generateRock', 'buildRock', 'createAsset', 'create', 'generate'],
-          { radius: 1.4, mossy: true, realistic: true }
-        ),
-        upgradeAsset(
-          ['grass', 'grassTuft', 'meadowGrass'],
-          ['createGrass', 'createGrassTuft', 'generateGrass', 'createFoliage', 'createAsset'],
-          { height: 0.9, realistic: true }
-        ),
-      ]);
-
       let upgraded = false;
-      if (pineObj && this.applyMeshyTreeAsset(pineObj, 'pine')) upgraded = true;
-      if (oakObj && this.applyMeshyTreeAsset(oakObj, 'oak')) upgraded = true;
-      if (willowObj && this.applyMeshyTreeAsset(willowObj, 'willow')) upgraded = true;
-      if (rockObj && this.applyMeshyRockAsset(rockObj)) upgraded = true;
-      if (grassObj && this.applyMeshyGrassAsset(grassObj)) upgraded = true;
+      if (typeof engine.addProceduralTree === 'function') {
+        const treeConfigs = [
+          {
+            kind: 'oak',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 6.4,
+              trunkRadius: 0.34,
+              leafColor: 0x356926,
+              leafHighlight: 0x9ccc65,
+              seed: 17,
+            },
+          },
+          {
+            kind: 'willow',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 5.8,
+              trunkRadius: 0.28,
+              leafColor: 0x3f752d,
+              leafHighlight: 0xbce278,
+              seed: 43,
+            },
+          },
+          {
+            kind: 'pine',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 9.2,
+              trunkRadius: 0.30,
+              leafColor: 0x244f27,
+              leafHighlight: 0x6ea34a,
+              seed: 71,
+            },
+          },
+        ];
+
+        for (const cfg of treeConfigs) {
+          try {
+            const treeGroup = engine.addProceduralTree(cfg.options);
+            if (treeGroup && treeGroup.isObject3D) {
+              treeGroup.position.set(0, 0, 0);
+              if (this.applyMeshyTreeAsset(treeGroup, cfg.kind)) {
+                upgraded = true;
+              }
+            }
+          } catch (_) {
+            // Continue gracefully
+          }
+        }
+      } else {
+        const upgradeAsset = async (typeCandidates, methodNames, spec) => {
+          for (const t of typeCandidates) {
+            const hit = await invokeMeshyBuilder(engine, methodNames, { ...spec, type: t, preset: t, THREE });
+            if (hit && hit.obj) return hit.obj;
+          }
+          return null;
+        };
+        const [pineObj, oakObj, willowObj] = await Promise.all([
+          upgradeAsset(['pine', 'pineTree', 'conifer'], ['createPineTree', 'createTree'], { height: 11 }),
+          upgradeAsset(['oak', 'oakTree', 'deciduous'], ['createOakTree', 'createTree'], { height: 8.5 }),
+          upgradeAsset(['willow', 'weepingWillow'], ['createWillowTree', 'createTree'], { height: 7.5 }),
+        ]);
+        if (pineObj && this.applyMeshyTreeAsset(pineObj, 'pine')) upgraded = true;
+        if (oakObj && this.applyMeshyTreeAsset(oakObj, 'oak')) upgraded = true;
+        if (willowObj && this.applyMeshyTreeAsset(willowObj, 'willow')) upgraded = true;
+      }
 
       if (upgraded) {
         this.rebuildLoadedChunkNature();
@@ -158,10 +205,42 @@ export class WorldPropsManager {
     const crownGeos = [];
     let trunkMat = null;
     let crownMat = null;
+    const instMat = new THREE.Matrix4();
+    const scaleMat = new THREE.Matrix4().makeScale(1.55, 1.55, 1.55);
+    const instCol = new THREE.Color(0x558b2f);
 
     obj.traverse((child) => {
+      if (child.isInstancedMesh && child.geometry) {
+        const baseG = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+        const step = child.count > 450 ? 3 : 2;
+        for (let i = 0; i < child.count; i += step) {
+          child.getMatrixAt(i, instMat);
+          const g = baseG.clone();
+          g.applyMatrix4(scaleMat);
+          g.applyMatrix4(instMat);
+          g.applyMatrix4(child.matrixWorld);
+          if (child.instanceColor) {
+            child.getColorAt(i, instCol);
+          } else {
+            instCol.setHex(0x66993b);
+          }
+          const vCount = g.attributes.position.count;
+          const colors = new Float32Array(vCount * 3);
+          for (let v = 0; v < vCount; v++) {
+            colors[v * 3] = instCol.r;
+            colors[v * 3 + 1] = instCol.g;
+            colors[v * 3 + 2] = instCol.b;
+          }
+          g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+          crownGeos.push(g);
+        }
+        baseG.dispose();
+        if (!crownMat && child.material) crownMat = child.material;
+        return;
+      }
+
       if (!child.isMesh || !child.geometry) return;
-      const g = child.geometry.clone();
+      const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
       g.applyMatrix4(child.matrixWorld);
       const name = (child.name || '').toLowerCase();
       const matColor = child.material && child.material.color ? child.material.color : null;
@@ -169,10 +248,16 @@ export class WorldPropsManager {
       const isCrown = /(leaf|leaves|foliage|crown|canopy|needle|frond|bush)/.test(name) || isGreenish;
 
       if (isCrown) {
-        crownGeos.push(g.index ? g.toNonIndexed() : g);
+        if (!g.attributes.color) {
+          const vCount = g.attributes.position.count;
+          const colors = new Float32Array(vCount * 3).fill(1.0);
+          g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        }
+        crownGeos.push(g);
         if (!crownMat && child.material) crownMat = child.material;
       } else {
-        trunkGeos.push(g.index ? g.toNonIndexed() : g);
+        if (g.attributes.color) g.deleteAttribute('color');
+        trunkGeos.push(g);
         if (!trunkMat && child.material) trunkMat = child.material;
       }
     });
@@ -196,35 +281,28 @@ export class WorldPropsManager {
   }
 
   applyMeshyTreeAsset(obj, kind) {
-    const { trunkGeo, crownGeo, trunkMat, crownMat } = this.splitMeshyObjectByMaterialRole(obj);
+    const { trunkGeo, crownGeo, trunkMat } = this.splitMeshyObjectByMaterialRole(obj);
     if (!trunkGeo && !crownGeo) return false;
+
+    if (trunkMat && trunkMat.map && this.trunkMat) {
+      this.trunkMat.map = trunkMat.map;
+      if (trunkMat.bumpMap) this.trunkMat.bumpMap = trunkMat.bumpMap;
+      this.trunkMat.needsUpdate = true;
+    }
 
     if (kind === 'pine') {
       if (trunkGeo) this.pineTrunkGeo = trunkGeo;
       if (crownGeo) this.pineCrownGeo = crownGeo;
-      if (trunkMat) this.trunkMat = trunkMat;
-      if (crownMat) {
-        crownMat.side = THREE.DoubleSide;
-        this.pineCrownMat = crownMat;
-      }
       return true;
     }
     if (kind === 'oak') {
       if (trunkGeo) this.oakTrunkGeo = trunkGeo;
       if (crownGeo) this.oakCrownGeo = crownGeo;
-      if (crownMat) {
-        crownMat.side = THREE.DoubleSide;
-        this.oakCrownMat = crownMat;
-      }
       return true;
     }
     if (kind === 'willow') {
       if (trunkGeo) this.willowTrunkGeo = trunkGeo;
       if (crownGeo) this.willowCrownGeo = crownGeo;
-      if (crownMat) {
-        crownMat.side = THREE.DoubleSide;
-        this.willowCrownMat = crownMat;
-      }
       return true;
     }
     return false;
@@ -1544,7 +1622,7 @@ export class WorldPropsManager {
 
     if (this.meshyNature && typeof this.meshyNature.update === 'function') {
       try {
-        this.meshyNature.update(dt, elapsed, playerPos);
+        this.meshyNature.update(elapsed, playerPos);
       } catch (_) {
         // Ignore non-matching external update arg signatures
       }

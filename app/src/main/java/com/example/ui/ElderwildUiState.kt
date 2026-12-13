@@ -15,6 +15,9 @@ enum class GraphicsQuality(val id: String) {
 
 data class ElderwildUiState(
     val isWorldReady: Boolean = false,
+    val loadingProgress: Int = 5,
+    val loadingStage: String = "",
+    val engineError: String? = null,
     val selectedTimeOfDay: TimeOfDay = TimeOfDay.GOLDEN_HOUR,
     val graphicsQuality: GraphicsQuality = GraphicsQuality.AUTO,
     val biomeName: String = "Sunlit Overlook",

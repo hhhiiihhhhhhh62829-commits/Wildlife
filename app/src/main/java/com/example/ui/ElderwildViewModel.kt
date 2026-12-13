@@ -19,10 +19,44 @@ class ElderwildViewModel : ViewModel() {
     private var mobToastJob: Job? = null
 
     fun onWorldReady() {
-        _uiState.update { it.copy(isWorldReady = true) }
+        _uiState.update {
+            it.copy(
+                isWorldReady = true,
+                loadingProgress = 100,
+                engineError = null,
+            )
+        }
         viewModelScope.launch {
             delay(6000)
             _uiState.update { it.copy(showControlsHint = false) }
+        }
+    }
+
+    fun onLoadProgress(percent: Int, stage: String) {
+        _uiState.update {
+            it.copy(
+                loadingProgress = percent.coerceIn(0, 100),
+                loadingStage = stage,
+            )
+        }
+    }
+
+    fun onEngineError(message: String) {
+        _uiState.update {
+            it.copy(
+                engineError = message.ifBlank { "WebGL failed to initialize on this device." },
+            )
+        }
+    }
+
+    fun resetForRetry() {
+        _uiState.update {
+            it.copy(
+                isWorldReady = false,
+                loadingProgress = 5,
+                loadingStage = "",
+                engineError = null,
+            )
         }
     }
 

@@ -4,8 +4,7 @@ import { getTerrainHeight, getTerrainNormal, WORLD_HALF_EXTENT } from './noise.j
 import { MESHY_URLS, loadMeshyScript, extractObject3D } from './meshyAdapter.js';
 
 const VERIFIED_HERO_GLBS = [
-  'https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb',
-  'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb',
+  './models/Soldier.glb',
 ];
 
 const TRAIL_SEGMENTS = 18;
@@ -137,6 +136,7 @@ export class ExplorerController {
       roughness: 0.58,
       metalness: 0.02,
     });
+    this.heroSkinMat = skinMat;
     const hairMat = new THREE.MeshStandardMaterial({
       color: 0x3b2416,
       roughness: 0.76,
@@ -160,6 +160,7 @@ export class ExplorerController {
       emissiveIntensity: 1.9,
       roughness: 0.2,
     });
+    this.heroEyeMat = eyeGlowMat;
     const gliderWingMat = new THREE.MeshPhysicalMaterial({
       color: 0xffe4a3,
       emissive: 0xffa638,
@@ -529,38 +530,65 @@ export class ExplorerController {
 
   async tryLoadMeshyCharEngine() {
     try {
-      const loaded = await loadMeshyScript('meshy-char-engine', MESHY_URLS.char, [
-        'MeshyCharEngine',
-        'CharacterEngine',
-        'CharEngine',
+      const [loadedChar, loadedGfx] = await Promise.all([
+        loadMeshyScript('meshy-char-engine', MESHY_URLS.char, [
+          'MeshyCharEngine',
+          'CharacterEngine',
+          'CharEngine',
+        ]),
+        loadMeshyScript('meshy-graphics', MESHY_URLS.graphics, ['MeshyGraphics']),
       ]);
-      const Engine = loaded ? loaded.exportValue : null;
-      if (!Engine) return false;
 
-      const charSpec = {
-        THREE,
-        name: 'The Wanderer',
-        preset: 'high-fantasy-ranger',
-        archetype: 'wanderer',
-        style: 'high-fantasy',
-        height: 1.78,
-        colors: {
-          primary: 0x184733,
-          secondary: 0x452b1a,
-          accent: 0xd9a148,
-          scarf: 0x9b3626,
-          skin: 0xe6baa0,
-        },
-        accessories: ['cloak', 'hood', 'scarf', 'pauldrons', 'satchel', 'glider'],
-        castShadow: true,
-        receiveShadow: true,
-      };
+      const Gfx = loadedGfx ? (loadedGfx.exportValue || loadedGfx.module?.MeshyGraphics) : null;
+      if (Gfx) {
+        if (typeof Gfx.createSkinTextures === 'function' && this.heroSkinMat) {
+          try {
+            const skinTex = Gfx.createSkinTextures(256);
+            if (skinTex?.bumpMap) {
+              this.heroSkinMat.bumpMap = skinTex.bumpMap;
+              this.heroSkinMat.bumpScale = 0.0025;
+              this.heroSkinMat.needsUpdate = true;
+            }
+          } catch (_) {}
+        }
+        if (typeof Gfx.createIrisTexture === 'function' && this.heroEyeMat) {
+          try {
+            const irisTex = Gfx.createIrisTexture('#2e6f95', 128);
+            this.heroEyeMat.map = irisTex;
+            this.heroEyeMat.needsUpdate = true;
+          } catch (_) {}
+        }
+      }
 
-      const generated = await this.invokeCharacterEngine(Engine, charSpec);
-      const rig = this.extractObject3D(generated);
-      if (!rig) return false;
+      const Engine = loadedChar ? (loadedChar.exportValue || loadedChar.module?.MeshyCharEngine) : null;
+      if (!Engine || typeof Engine !== 'function') return false;
 
-      this.installExternalRig(rig, generated?.animations || rig.animations, generated?.mixer, false);
+      // Sculpt wind-swept Bezier hair strands onto The Wanderer using MeshyCharEngine
+      const strandBuilder = new Engine(24);
+      if (typeof strandBuilder.addTaperedStrand === 'function') {
+        strandBuilder
+          .addTaperedStrand({
+            points: [[-0.06, 0.24, -0.04], [-0.11, 0.20, -0.11], [-0.13, 0.12, -0.09]],
+            baseRadius: 0.022,
+            color: 0x3b2416,
+            roughness: 0.65,
+          })
+          .addTaperedStrand({
+            points: [[0.06, 0.24, -0.04], [0.11, 0.20, -0.11], [0.13, 0.12, -0.09]],
+            baseRadius: 0.022,
+            color: 0x3b2416,
+            roughness: 0.65,
+          })
+          .addTaperedStrand({
+            points: [[0.0, 0.27, -0.03], [0.02, 0.24, -0.12], [0.04, 0.19, -0.14]],
+            baseRadius: 0.020,
+            color: 0x4b2f1c,
+            roughness: 0.62,
+          });
+        if (strandBuilder.hairAndGear && this.head) {
+          this.head.add(strandBuilder.hairAndGear);
+        }
+      }
       return true;
     } catch (_) {
       return false;

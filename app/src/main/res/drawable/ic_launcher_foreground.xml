@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/elderwild_launcher_icon_1797163881034"
+        android:drawable="@drawable/elderwild_app_icon_1797172206389"
         android:gravity="center" />
 </layer-list>

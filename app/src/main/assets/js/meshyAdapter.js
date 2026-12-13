@@ -14,11 +14,60 @@ function ensureWindowThree() {
   }
 }
 
+function rewriteMeshyImports(source) {
+  if (!source) return source;
+  return source
+    .replace(
+      /import\s*\*\s*as\s+THREE\s+from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import * as THREE from 'three'"
+    )
+    .replace(
+      /import\s*\{\s*MarchingCubes\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js'"
+    )
+    .replace(
+      /import\s*\{\s*GLTFExporter\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'"
+    )
+    .replace(
+      /import\s*\{\s*RoomEnvironment\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'"
+    )
+    .replace(
+      /import\s*\{\s*EffectComposer\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'"
+    )
+    .replace(
+      /import\s*\{\s*RenderPass\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'"
+    )
+    .replace(
+      /import\s*\{\s*UnrealBloomPass\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'"
+    )
+    .replace(
+      /import\s*\{\s*OutputPass\s*\}\s*from\s+['"][^'"]*esm\.sh[^'"]*['"]/g,
+      "import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'"
+    )
+    .replace(
+      /from\s+['"]\.\/MeshyGraphics\.js['"]/g,
+      "from 'meshy-graphics'"
+    )
+    .replace(
+      /from\s+['"]https:\/\/esm\.sh\/three[^'"]*\/examples\/jsm\/([^'"]+)['"]/g,
+      "from 'three/addons/$1'"
+    )
+    .replace(
+      /from\s+['"]https:\/\/esm\.sh\/three[^'"]*['"]/g,
+      "from 'three'"
+    );
+}
+
 /**
- * Loads an external Meshy module from importmap / jsDelivr CDN, cleanly supporting
- * ES modules, UMD, or IIFE window globals with timeout protection so devices never hang.
+ * Loads an external Meshy module from jsDelivr CDN (rewriting esm.sh imports cleanly)
+ * with fast timeout fallback to the bundled local importmap copy so devices never hang offline.
  */
-export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], timeoutMs = 4500) {
+export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], timeoutMs = 2000) {
   if (loadedCache.has(importKey)) {
     return loadedCache.get(importKey);
   }
@@ -29,11 +78,11 @@ export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], 
     // 1. Check if already on window global
     for (const g of globalCandidates) {
       if (typeof window !== 'undefined' && window[g]) {
-        return { exportValue: window[g], module: null };
+        return { exportValue: window[g], module: null, allCandidates: [window[g]] };
       }
     }
 
-    // 2. Fetch source with timeout so slow/offline mobile networks fail fast
+    // 2. Try CDN fetch with tight timeout so slow/offline mobile networks fail fast
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     let source = '';
@@ -46,6 +95,8 @@ export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], 
       if (resp && resp.ok) {
         source = await resp.text();
       }
+    } catch (_) {
+      source = '';
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -56,22 +107,28 @@ export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], 
       (/\bexport\s+(?:default|const|let|var|function|class|\{)/.test(source) ||
         /\bimport\s+[\w*{]/.test(source));
 
-    if (!source || looksEsm) {
+    if (source && looksEsm) {
+      const patched = rewriteMeshyImports(source);
+      const blobUrl = URL.createObjectURL(new Blob([patched], { type: 'application/javascript' }));
+      try {
+        mod = await import(/* @vite-ignore */ blobUrl);
+      } catch (_) {
+        mod = null;
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+    }
+
+    // 3. Offline / fallback to bundled local module via importmap
+    if (!mod) {
       try {
         mod = await import(importKey);
       } catch (_) {
-        if (source) {
-          const blobUrl = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
-          try {
-            mod = await import(/* @vite-ignore */ blobUrl);
-          } catch (_) {
-            mod = null;
-          } finally {
-            URL.revokeObjectURL(blobUrl);
-          }
-        }
+        mod = null;
       }
-    } else {
+    }
+
+    if (!mod && source && !looksEsm) {
       await new Promise((resolve) => {
         const blobUrl = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
         const script = document.createElement('script');

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <link rel="icon" href="data:," />
+  <title>ELDERWILD</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0d1412;
+      touch-action: none;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "meshy-char-engine": "https://cdn.jsdelivr.net/gh/hhhiiihhhhhhh62829-commits/MeshyCharEngine@main/MeshyCharEngine.js",
+        "meshy-nature-engine": "https://cdn.jsdelivr.net/gh/hhhiiihhhhhhh62829-commits/MeshyCharEngine@main/MeshyNatureEngine.js",
+        "meshy-graphics": "https://cdn.jsdelivr.net/gh/hhhiiihhhhhhh62829-commits/MeshyCharEngine@main/MeshyGraphics.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

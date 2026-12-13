@@ -1,0 +1,6 @@
+{
+  "name": "ELDERWILD",
+  "description": "3D open-world high-fantasy exploration game with chunked terrain, golden hour lighting, and real-time shadows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -114,17 +114,20 @@ export class ExplorerController {
       metalness: 0.05,
       envMapIntensity: 1.0,
     });
+    this.heroTunicMat = emeraldTunicMat;
     const leatherMat = new THREE.MeshStandardMaterial({
       color: 0x452b1a,
       roughness: 0.78,
       metalness: 0.06,
       envMapIntensity: 0.95,
     });
+    this.heroLeatherMat = leatherMat;
     const trouserMat = new THREE.MeshStandardMaterial({
       color: 0x262925,
       roughness: 0.84,
       metalness: 0.03,
     });
+    this.heroTrouserMat = trouserMat;
     const bronzeGoldMat = new THREE.MeshStandardMaterial({
       color: 0xd9a148,
       roughness: 0.25,
@@ -148,12 +151,14 @@ export class ExplorerController {
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
+    this.heroScarfMat = scarfMat;
     const cloakMat = new THREE.MeshStandardMaterial({
       color: 0x16422f,
       roughness: 0.8,
       metalness: 0.04,
       side: THREE.DoubleSide,
     });
+    this.heroCloakMat = cloakMat;
     const eyeGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfff3c4,
       emissive: 0xffbe4f,
@@ -1481,5 +1486,49 @@ export class ExplorerController {
     this.smoothLookAt.lerp(this._lookTargetVec, camLerp);
     this.camera.position.copy(this.smoothCamPos);
     this.camera.lookAt(this.smoothLookAt);
+  }
+
+  apply4kTexture(key, tex) {
+    if (!tex) return;
+    if (key === 'heroTunicAlbedo' && this.heroTunicMat) {
+      this.heroTunicMat.map = tex;
+      this.heroTunicMat.needsUpdate = true;
+    } else if (key === 'heroTunicNormal' && this.heroTunicMat) {
+      this.heroTunicMat.normalMap = tex;
+      this.heroTunicMat.normalScale = new THREE.Vector2(0.75, 0.75);
+      this.heroTunicMat.needsUpdate = true;
+    } else if (key === 'heroLeatherAlbedo' && this.heroLeatherMat) {
+      this.heroLeatherMat.map = tex;
+      this.heroLeatherMat.needsUpdate = true;
+    } else if (key === 'heroLeatherNormal' && this.heroLeatherMat) {
+      this.heroLeatherMat.normalMap = tex;
+      this.heroLeatherMat.normalScale = new THREE.Vector2(0.85, 0.85);
+      this.heroLeatherMat.needsUpdate = true;
+    } else if (key === 'heroCloakWeave') {
+      if (this.heroCloakMat) {
+        this.heroCloakMat.map = tex;
+        this.heroCloakMat.needsUpdate = true;
+      }
+      if (this.heroScarfMat) {
+        this.heroScarfMat.map = tex;
+        this.heroScarfMat.needsUpdate = true;
+      }
+    } else if (key === 'heroSkinMicro' && this.heroSkinMat) {
+      this.heroSkinMat.normalMap = tex;
+      this.heroSkinMat.normalScale = new THREE.Vector2(0.32, 0.32);
+      this.heroSkinMat.needsUpdate = true;
+    }
+
+    if (this.externalRig) {
+      this.externalRig.traverse((child) => {
+        if (!child.isMesh || !child.material || child.material.emissiveIntensity > 1.0) return;
+        const m = child.material;
+        if (key === 'heroTunicNormal' && !m.normalMap) {
+          m.normalMap = tex;
+          m.normalScale = new THREE.Vector2(0.55, 0.55);
+          m.needsUpdate = true;
+        }
+      });
+    }
   }
 }

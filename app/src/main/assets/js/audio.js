@@ -1,4 +1,11 @@
-// Procedural Nature Audio Engine for ELDERWILD (Zero external audio files)
+// Procedural + Stereo OGG Nature Audio Engine for ELDERWILD
+
+const AMBIENT_TRACKS = [
+  { key: 'meadow', url: './audio/meadow_breeze.ogg', baseVol: 0.24 },
+  { key: 'water', url: './audio/lakeside_waves.ogg', baseVol: 0.0 },
+  { key: 'highland', url: './audio/highland_wind.ogg', baseVol: 0.0 },
+  { key: 'twilight', url: './audio/twilight_forest.ogg', baseVol: 0.0 },
+];
 
 export class ProceduralAudioEngine {
   constructor() {
@@ -10,12 +17,41 @@ export class ProceduralAudioEngine {
     this.waterFilter = null;
     this.noiseBuffer = null;
 
+    this.ambientBeds = new Map();
+    this.ambientStarted = false;
+
     this.muted = false;
     this.paused = false;
     this.initialized = false;
   }
 
+  initAmbientBeds() {
+    if (this.ambientStarted || typeof Audio === 'undefined') return;
+    this.ambientStarted = true;
+    for (const track of AMBIENT_TRACKS) {
+      try {
+        const el = new Audio(track.url);
+        el.loop = true;
+        el.preload = 'auto';
+        el.volume = this.muted || this.paused ? 0 : track.baseVol;
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        this.ambientBeds.set(track.key, { el, vol: track.baseVol });
+      } catch (_) {}
+    }
+  }
+
   unlock() {
+    this.initAmbientBeds();
+    if (!this.paused && !this.muted) {
+      for (const bed of this.ambientBeds.values()) {
+        if (bed.el.paused) {
+          const p = bed.el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    }
+
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended' && !this.paused) {
         this.ctx.resume().catch(() => {});
@@ -93,6 +129,9 @@ export class ProceduralAudioEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.05);
     }
+    for (const bed of this.ambientBeds.values()) {
+      bed.el.volume = this.muted || this.paused ? 0 : bed.vol;
+    }
     return this.muted;
   }
 
@@ -102,6 +141,14 @@ export class ProceduralAudioEngine {
 
   setPaused(paused) {
     this.paused = Boolean(paused);
+    for (const bed of this.ambientBeds.values()) {
+      if (this.paused) {
+        bed.el.pause();
+      } else if (!this.muted) {
+        const p = bed.el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    }
     if (!this.ctx) return;
     if (this.paused) {
       this.ctx.suspend().catch(() => {});
@@ -110,13 +157,29 @@ export class ProceduralAudioEngine {
     }
   }
 
-  updateAmbience(elapsed, elevation, speed, isGliding, nearestWaterDist) {
+  updateAmbience(elapsed, elevation, speed, isGliding, nearestWaterDist, isTwilightOrNight = false) {
+    const altFactor = Math.min(1, Math.max(0, elevation / 95));
+    const speedFactor = Math.min(1, speed / 22);
+    const waterProx = nearestWaterDist >= 0 ? Math.max(0, 1 - nearestWaterDist / 48) : 0;
+
+    if (!this.paused && !this.muted && this.ambientBeds.size > 0) {
+      const targetVolumes = {
+        meadow: Math.max(0.05, 0.28 * (1 - altFactor * 0.6) * (isTwilightOrNight ? 0.55 : 1.0)),
+        water: waterProx * waterProx * 0.34,
+        highland: Math.min(0.36, altFactor * 0.28 + (isGliding ? 0.16 : 0) + speedFactor * 0.06),
+        twilight: isTwilightOrNight ? 0.28 : 0.05,
+      };
+      for (const [k, bed] of this.ambientBeds.entries()) {
+        const tv = Math.min(1, Math.max(0, targetVolumes[k] ?? 0));
+        bed.vol += (tv - bed.vol) * 0.08;
+        bed.el.volume = Math.min(1, Math.max(0, bed.vol));
+      }
+    }
+
     if (!this.initialized || !this.ctx || this.paused || this.muted) return;
     const now = this.ctx.currentTime;
 
     // Gentle mountain wind swells with altitude, gliding speed & natural gusts
-    const altFactor = Math.min(1, Math.max(0, elevation / 95));
-    const speedFactor = Math.min(1, speed / 22);
     const gust = 0.5 + 0.5 * Math.sin(elapsed * 0.42) * Math.cos(elapsed * 0.19);
     const targetWindGain = 0.035 + altFactor * 0.11 + speedFactor * 0.08 + (isGliding ? 0.14 : 0) + gust * 0.04;
     const targetWindFreq = 260 + altFactor * 360 + speedFactor * 420 + (isGliding ? 450 : 0) + gust * 140;
@@ -125,7 +188,6 @@ export class ProceduralAudioEngine {
     this.windFilter.frequency.setTargetAtTime(targetWindFreq, now, 0.18);
 
     // Soft pond water lapping rises smoothly near shorelines & ponds
-    const waterProx = nearestWaterDist >= 0 ? Math.max(0, 1 - nearestWaterDist / 42) : 0;
     const lapWave = 0.55 + 0.45 * Math.sin(elapsed * 1.45);
     const targetWaterGain = waterProx * waterProx * 0.22 * lapWave;
     this.waterGain.gain.setTargetAtTime(targetWaterGain, now, 0.18);

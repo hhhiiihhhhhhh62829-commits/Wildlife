@@ -132,9 +132,22 @@ export class SkyAndLightingSystem {
     this.currentEnvRT = null;
     this.pmremSupported = this.checkFloatFboSupport(renderer);
 
-    // 3. Starfield & Moon for Twilight / Moonlit Night
+    // 3. Starfield, 4K Night Nebula Dome & Moon for Twilight / Moonlit Night
     this.stars = this.createStarfield();
     this.scene.add(this.stars);
+
+    this.nebulaMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.0,
+      fog: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.nebulaSphere = new THREE.Mesh(new THREE.SphereGeometry(2350, 32, 24), this.nebulaMat);
+    this.nebulaSphere.visible = false;
+    this.scene.add(this.nebulaSphere);
 
     this.moonMesh = this.createMoon();
     this.scene.add(this.moonMesh);
@@ -221,6 +234,14 @@ export class SkyAndLightingSystem {
     return new THREE.Mesh(geom, mat);
   }
 
+  apply4kTexture(key, tex) {
+    if (key === 'skyNebula' && tex && this.nebulaMat) {
+      this.nebulaMat.map = tex;
+      this.nebulaMat.needsUpdate = true;
+      this.nebulaSphere.visible = this.currentState.starOpacity > 0.02;
+    }
+  }
+
   setTimeOfDay(presetId) {
     const next = TIME_PRESETS[presetId];
     if (!next || next.id === this.targetPreset.id) return;
@@ -282,9 +303,14 @@ export class SkyAndLightingSystem {
     }
     this.scene.environmentIntensity = s.envIntensity;
 
-    // Stars & Moon
+    // Stars, 4K Night Nebula & Moon
     this.stars.material.opacity = s.starOpacity;
     this.stars.visible = s.starOpacity > 0.02;
+
+    if (this.nebulaMat) {
+      this.nebulaMat.opacity = s.starOpacity * 0.42;
+      this.nebulaSphere.visible = Boolean(this.nebulaMat.map) && s.starOpacity > 0.02;
+    }
 
     this.moonMesh.material.opacity = s.moonOpacity;
     this.moonMesh.visible = s.moonOpacity > 0.02;
@@ -386,9 +412,12 @@ export class SkyAndLightingSystem {
       }
     }
 
-    // Keep Sky, Stars, and Moon centered on player so horizon never moves
+    // Keep Sky, Stars, Nebula and Moon centered on player so horizon never moves
     this.sky.position.set(playerPos.x, 0, playerPos.z);
     this.stars.position.set(playerPos.x, 0, playerPos.z);
+    if (this.nebulaSphere) {
+      this.nebulaSphere.position.set(playerPos.x, 0, playerPos.z);
+    }
 
     // Moon sits opposite sunset or at night light direction
     const moonDir = new THREE.Vector3().setFromSphericalCoords(

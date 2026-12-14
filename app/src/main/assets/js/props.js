@@ -494,6 +494,19 @@ export class WorldPropsManager {
   initSharedAssets() {
     this.buildProceduralTextures();
 
+    const dummy4k = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    dummy4k.wrapS = THREE.RepeatWrapping;
+    dummy4k.wrapT = THREE.RepeatWrapping;
+    dummy4k.needsUpdate = true;
+    this.leaf4kUniforms = {
+      uLeaf4kMap: { value: dummy4k },
+      uHasLeaf4k: { value: 0.0 },
+    };
+    this.grass4kUniforms = {
+      uGrass4kMap: { value: dummy4k },
+      uHasGrass4k: { value: 0.0 },
+    };
+
     // 1. Textured Bark Material
     this.trunkMat = new THREE.MeshStandardMaterial({
       map: this.barkMap,
@@ -517,18 +530,37 @@ export class WorldPropsManager {
       });
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = this.grassTimeUniform;
+        shader.uniforms.uLeaf4kMap = this.leaf4kUniforms.uLeaf4kMap;
+        shader.uniforms.uHasLeaf4k = this.leaf4kUniforms.uHasLeaf4k;
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uTime;')
+          .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vLeaf4kUv;')
           .replace(
             '#include <begin_vertex>',
             `#include <begin_vertex>
+            vLeaf4kUv = uv;
             float hFrac = clamp((position.y - 2.2) / 7.5, 0.0, 1.0);
             float breeze = sin(uTime * 1.45 + position.x * 0.7 + position.z * 0.6);
             transformed.x += breeze * 0.14 * hFrac;
             transformed.z += cos(uTime * 1.2 + position.x * 0.5) * 0.10 * hFrac;`
           );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform sampler2D uLeaf4kMap;
+            uniform float uHasLeaf4k;
+            varying vec2 vLeaf4kUv;`
+          )
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+            if (uHasLeaf4k > 0.5) {
+              vec3 leafTex = texture2D(uLeaf4kMap, vLeaf4kUv * 2.0).rgb;
+              diffuseColor.rgb *= mix(vec3(1.0), leafTex * 1.35, 0.55);
+            }`
+          );
       };
-      mat.customProgramCacheKey = () => key;
+      mat.customProgramCacheKey = () => `${key}-4k`;
       return mat;
     };
 
@@ -832,17 +864,21 @@ export class WorldPropsManager {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.grassTimeUniform;
       shader.uniforms.uInteractors = this.interactorsUniform;
+      shader.uniforms.uGrass4kMap = this.grass4kUniforms.uGrass4kMap;
+      shader.uniforms.uHasGrass4k = this.grass4kUniforms.uHasGrass4k;
 
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
           uniform float uTime;
-          uniform vec4 uInteractors[${MAX_INTERACTORS}];`
+          uniform vec4 uInteractors[${MAX_INTERACTORS}];
+          varying vec2 vGrass4kUv;`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
+          vGrass4kUv = vec2(clamp(position.x * 2.5 + 0.5, 0.0, 1.0), clamp(position.y / 0.94, 0.0, 1.0));
           #ifdef USE_INSTANCING
             vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
             float hFrac = clamp(position.y / 0.94, 0.0, 1.0);
@@ -879,10 +915,87 @@ export class WorldPropsManager {
             ) / s2;
           #endif`
         );
+
+      if (!isFlower) {
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform sampler2D uGrass4kMap;
+            uniform float uHasGrass4k;
+            varying vec2 vGrass4kUv;`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uHasGrass4k > 0.5) {
+              vec3 g4k = texture2D(uGrass4kMap, vGrass4kUv).rgb;
+              diffuseColor.rgb *= mix(vec3(1.0), g4k * 1.45, 0.52);
+            }`
+          );
+      }
     };
 
-    mat.customProgramCacheKey = () => (isFlower ? 'elderwild-flower-wind-v3' : 'elderwild-grass-wind-v3');
+    mat.customProgramCacheKey = () => (isFlower ? 'elderwild-flower-wind-v3' : 'elderwild-grass-wind-4k-v4');
     return mat;
+  }
+
+  apply4kTexture(key, tex) {
+    if (!tex) return;
+    if (key === 'barkAlbedo' && this.trunkMat) {
+      this.trunkMat.map = tex;
+      this.trunkMat.needsUpdate = true;
+    } else if (key === 'barkNormal' && this.trunkMat) {
+      this.trunkMat.normalMap = tex;
+      this.trunkMat.normalScale = new THREE.Vector2(0.85, 0.85);
+      this.trunkMat.bumpMap = null;
+      this.trunkMat.needsUpdate = true;
+    } else if (key === 'barkRoughness' && this.trunkMat) {
+      this.trunkMat.roughnessMap = tex;
+      this.trunkMat.needsUpdate = true;
+    } else if (key === 'leafAlbedo' && this.leaf4kUniforms) {
+      this.leaf4kUniforms.uLeaf4kMap.value = tex;
+      this.leaf4kUniforms.uHasLeaf4k.value = 1.0;
+    } else if (key === 'leafNormal') {
+      const foliageMats = [
+        this.pineCrownMat,
+        this.oakCrownMat,
+        this.willowCrownMat,
+        this.appleTreeCrownMat,
+        this.bushMat,
+      ];
+      for (const fm of foliageMats) {
+        if (!fm) continue;
+        fm.normalMap = tex;
+        fm.normalScale = new THREE.Vector2(0.55, 0.55);
+        fm.needsUpdate = true;
+      }
+    } else if (key === 'grassAlbedo' && this.grass4kUniforms) {
+      this.grass4kUniforms.uGrass4kMap.value = tex;
+      this.grass4kUniforms.uHasGrass4k.value = 1.0;
+    } else if (key === 'rockAlbedo') {
+      if (this.rockMat) {
+        this.rockMat.map = tex;
+        this.rockMat.needsUpdate = true;
+      }
+      if (this.monolithMat) {
+        this.monolithMat.map = tex;
+        this.monolithMat.needsUpdate = true;
+      }
+    } else if (key === 'rockNormal') {
+      if (this.rockMat) {
+        this.rockMat.normalMap = tex;
+        this.rockMat.normalScale = new THREE.Vector2(0.9, 0.9);
+        this.rockMat.bumpMap = null;
+        this.rockMat.needsUpdate = true;
+      }
+      if (this.monolithMat) {
+        this.monolithMat.normalMap = tex;
+        this.monolithMat.normalScale = new THREE.Vector2(0.75, 0.75);
+        this.monolithMat.bumpMap = null;
+        this.monolithMat.needsUpdate = true;
+      }
+    }
   }
 
   addAppleTreeNode(group, colliders, chunkKey, id, wx, wy, wz, rng) {

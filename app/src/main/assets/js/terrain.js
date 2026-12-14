@@ -5,9 +5,17 @@ export const CHUNK_SIZE = 160;
 export const CHUNK_SEGMENTS = 48;
 export const VIEW_RADIUS_CHUNKS = 5; // 11x11 active chunks (~1.76km visible window, streaming seamlessly across 4.4km+)
 
+function makeDummyTex(r, g, b) {
+  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Custom PBR Terrain Material with height/slope biome blending and
- * procedural screen-space bump/normal perturbation for crisp up-close detail.
+ * Custom PBR Terrain Material with height/slope biome blending,
+ * streamed 4K PBR albedo/normal maps, and procedural micro-normal perturbation.
  */
 export function createTerrainMaterial() {
   const mat = new THREE.MeshStandardMaterial({
@@ -17,7 +25,28 @@ export function createTerrainMaterial() {
     envMapIntensity: 0.95,
   });
 
+  const dummyAlbedo = makeDummyTex(255, 255, 255);
+  const dummyNormal = makeDummyTex(128, 128, 255);
+
+  mat.userData.u4k = {
+    uMeadowTex: { value: dummyAlbedo },
+    uRockTex: { value: dummyAlbedo },
+    uShoreTex: { value: dummyAlbedo },
+    uMeadowNormalTex: { value: dummyNormal },
+    uRockNormalTex: { value: dummyNormal },
+    uShoreNormalTex: { value: dummyNormal },
+    uHasMeadow: { value: 0.0 },
+    uHasRock: { value: 0.0 },
+    uHasShore: { value: 0.0 },
+    uHasMeadowNormal: { value: 0.0 },
+    uHasRockNormal: { value: 0.0 },
+    uHasShoreNormal: { value: 0.0 },
+  };
+
   mat.onBeforeCompile = (shader) => {
+    const u4k = mat.userData.u4k;
+    Object.assign(shader.uniforms, u4k);
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -37,8 +66,26 @@ export function createTerrainMaterial() {
       .replace(
         '#include <common>',
         `#include <common>
+        uniform sampler2D uMeadowTex;
+        uniform sampler2D uRockTex;
+        uniform sampler2D uShoreTex;
+        uniform sampler2D uMeadowNormalTex;
+        uniform sampler2D uRockNormalTex;
+        uniform sampler2D uShoreNormalTex;
+        uniform float uHasMeadow;
+        uniform float uHasRock;
+        uniform float uHasShore;
+        uniform float uHasMeadowNormal;
+        uniform float uHasRockNormal;
+        uniform float uHasShoreNormal;
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
+
+        vec3 sampleDual4k(sampler2D tex, vec2 worldXZ, float scaleA, float scaleB) {
+          vec2 uvA = worldXZ * scaleA;
+          vec2 uvB = vec2(worldXZ.x * 0.8 - worldXZ.y * 0.6, worldXZ.x * 0.6 + worldXZ.y * 0.8) * scaleB;
+          return mix(texture2D(tex, uvA).rgb, texture2D(tex, uvB).rgb, 0.42);
+        }
 
         float hash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -113,12 +160,20 @@ export function createTerrainMaterial() {
         vec3 grassCol = mix(deepMoss, emeraldGrass, smoothstep(0.25, 0.72, macroPatch));
         grassCol = mix(grassCol, sunlitOlive, smoothstep(0.55, 0.92, midPatch) * 0.55);
         grassCol *= (0.85 + 0.30 * microGrain);
+        if (uHasMeadow > 0.5) {
+          vec3 m4k = sampleDual4k(uMeadowTex, vWorldPos.xz, 0.085, 0.029);
+          grassCol = mix(grassCol, m4k * (0.85 + 0.3 * macroPatch), 0.58);
+        }
 
         // 2. Wet pebbles & damp shoreline sand around y ≈ 0
         float pebbles = pebblePattern(vWorldPos.xz * 2.6);
         vec3 sandCol = vec3(0.45, 0.38, 0.27);
         vec3 pebbleCol = mix(vec3(0.22, 0.21, 0.19), vec3(0.38, 0.35, 0.31), hash21(floor(vWorldPos.xz * 2.6)));
         vec3 shoreCol = mix(sandCol, pebbleCol, smoothstep(0.15, 0.75, pebbles));
+        if (uHasShore > 0.5) {
+          vec3 s4k = sampleDual4k(uShoreTex, vWorldPos.xz, 0.11, 0.041);
+          shoreCol = mix(shoreCol, s4k, 0.62);
+        }
         // Darken wet zone near and below water surface
         float wetness = 1.0 - smoothstep(-0.4, 1.15, h);
         shoreCol *= mix(1.0, 0.48, wetness);
@@ -129,6 +184,11 @@ export function createTerrainMaterial() {
         vec3 warmGranite = vec3(0.36, 0.33, 0.30);
         vec3 rockCol = mix(darkSlate, warmGranite, strata * 0.65 + midPatch * 0.35);
         rockCol *= (0.82 + 0.36 * fbmTerrain(vWorldPos.xz * 1.1 + vWorldPos.y * 0.3));
+        if (uHasRock > 0.5) {
+          vec2 cliffUV = vWorldPos.xz * 0.065 + vec2(vWorldPos.y * 0.055, vWorldPos.y * 0.025);
+          vec3 r4k = sampleDual4k(uRockTex, cliffUV, 1.0, 0.45);
+          rockCol = mix(rockCol, r4k * (0.82 + 0.35 * strata), 0.64);
+        }
 
         // 4. High alpine stone & highland frost on towering peaks
         vec3 alpineCol = vec3(0.64, 0.68, 0.72);
@@ -167,19 +227,42 @@ export function createTerrainMaterial() {
           vec3 r1 = cross(dPosY, normal);
           vec3 r2 = cross(normal, dPosX);
           float det = dot(dPosX, r1);
+          float distFade = 1.0 - smoothstep(28.0, 125.0, length(vViewPosition));
           if (abs(det) > 1e-6) {
-            float distFade = 1.0 - smoothstep(28.0, 125.0, length(vViewPosition));
             float bumpScale = mix(0.22, 0.48, smoothstep(0.18, 0.5, bSlope)) * distFade;
             vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
             vec3 nCand = abs(det) * normal - bumpScale * surfGrad;
             float nLen = length(nCand);
             if (nLen > 1e-5) normal = nCand / nLen;
           }
+          // Layer streamed 4K PBR normal detail in view space
+          if (distFade > 0.02) {
+            vec2 nTilt = vec2(0.0);
+            float nShore = 1.0 - smoothstep(0.8, 2.8, vWorldPos.y);
+            float nRock = smoothstep(0.20, 0.45, bSlope);
+            if (uHasMeadowNormal > 0.5) {
+              vec3 mn = sampleDual4k(uMeadowNormalTex, vWorldPos.xz, 0.085, 0.029) * 2.0 - 1.0;
+              nTilt += mn.xy * (1.0 - nShore) * (1.0 - nRock) * 0.34;
+            }
+            if (uHasShoreNormal > 0.5) {
+              vec3 sn = sampleDual4k(uShoreNormalTex, vWorldPos.xz, 0.11, 0.041) * 2.0 - 1.0;
+              nTilt += sn.xy * nShore * (1.0 - nRock) * 0.38;
+            }
+            if (uHasRockNormal > 0.5) {
+              vec2 ruv = vWorldPos.xz * 0.065 + vec2(vWorldPos.y * 0.055, vWorldPos.y * 0.025);
+              vec3 rn = sampleDual4k(uRockNormalTex, ruv, 1.0, 0.45) * 2.0 - 1.0;
+              nTilt += rn.xy * nRock * 0.48;
+            }
+            vec3 viewPerturb = mat3(viewMatrix) * vec3(nTilt.x, 0.0, nTilt.y);
+            vec3 nCand2 = normal + viewPerturb * distFade;
+            float nLen2 = length(nCand2);
+            if (nLen2 > 1e-5) normal = nCand2 / nLen2;
+          }
         }`
       );
   };
 
-  mat.customProgramCacheKey = () => 'elderwild-pbr-terrain-v1';
+  mat.customProgramCacheKey = () => 'elderwild-pbr-terrain-4k-v2';
   return mat;
 }
 
@@ -193,6 +276,30 @@ export class TerrainManager {
     this.pendingQueue = [];
     this.lastPlayerChunkX = Number.NaN;
     this.lastPlayerChunkZ = Number.NaN;
+  }
+
+  apply4kTexture(key, tex) {
+    const u4k = this.material?.userData?.u4k;
+    if (!u4k || !tex) return;
+    if (key === 'meadowAlbedo') {
+      u4k.uMeadowTex.value = tex;
+      u4k.uHasMeadow.value = 1.0;
+    } else if (key === 'rockAlbedo') {
+      u4k.uRockTex.value = tex;
+      u4k.uHasRock.value = 1.0;
+    } else if (key === 'shoreAlbedo') {
+      u4k.uShoreTex.value = tex;
+      u4k.uHasShore.value = 1.0;
+    } else if (key === 'meadowNormal') {
+      u4k.uMeadowNormalTex.value = tex;
+      u4k.uHasMeadowNormal.value = 1.0;
+    } else if (key === 'rockNormal') {
+      u4k.uRockNormalTex.value = tex;
+      u4k.uHasRockNormal.value = 1.0;
+    } else if (key === 'shoreNormal') {
+      u4k.uShoreNormalTex.value = tex;
+      u4k.uHasShoreNormal.value = 1.0;
+    }
   }
 
   chunkKey(cx, cz) {

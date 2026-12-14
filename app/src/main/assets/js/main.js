@@ -13,6 +13,7 @@ import { ExplorerController } from './player.js';
 import { WildlifeManager } from './creatures.js';
 import { ProceduralAudioEngine } from './audio.js';
 import { MESHY_URLS, loadMeshyScript } from './meshyAdapter.js';
+import { Texture4KStreamer } from './textureStreamer.js';
 
 window.THREE = THREE;
 window.__ELDERWILD_BOOTED__ = true;
@@ -158,6 +159,14 @@ const terrainManager = new TerrainManager(
 
 const player = new ExplorerController(scene, camera, audioEngine);
 
+const textureStreamer = new Texture4KStreamer(renderer, (key, tex, _all, group) => {
+  if (group === 'terrain') terrainManager.apply4kTexture(key, tex);
+  else if (group === 'water') waterManager.apply4kTexture(key, tex);
+  else if (group === 'props') propsManager.apply4kTexture(key, tex);
+  else if (group === 'player') player.apply4kTexture(key, tex);
+  else if (group === 'sky') skySystem.apply4kTexture(key, tex);
+});
+
 function nextFrame() {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
@@ -217,9 +226,16 @@ function applyPerformanceProfile(tier) {
 
 function setGraphicsQualityMode(mode) {
   qualityMode = mode;
-  if (mode === 'high') applyPerformanceProfile('high');
-  else if (mode === 'smooth') applyPerformanceProfile('smooth');
-  else applyPerformanceProfile('balanced');
+  if (mode === 'high') {
+    applyPerformanceProfile('high');
+    textureStreamer.setQualityTier('high');
+  } else if (mode === 'smooth') {
+    applyPerformanceProfile('smooth');
+    textureStreamer.setQualityTier('smooth');
+  } else {
+    applyPerformanceProfile('balanced');
+    textureStreamer.setQualityTier('balanced');
+  }
 }
 
 applyPerformanceProfile('balanced');
@@ -599,7 +615,8 @@ function animate() {
 
     const speedHoriz = Math.hypot(player.velocity.x, player.velocity.z);
     const waterProximity = player.isInWater ? 0 : cachedBeacons.nearestPondDist;
-    audioEngine.updateAmbience(elapsed, player.position.y, speedHoriz, player.isGliding, waterProximity);
+    const isNightish = (skySystem.currentState?.starOpacity || 0) > 0.25;
+    audioEngine.updateAmbience(elapsed, player.position.y, speedHoriz, player.isGliding, waterProximity, isNightish);
 
     renderFrame(dt, elapsed);
 
@@ -673,6 +690,7 @@ async function bootWorld() {
     reportProgress(94, 'Kindling Golden Hour Sun…');
     clock.getDelta();
     animate();
+    textureStreamer.startStreaming('balanced');
   } catch (err) {
     reportEngineError(err);
   }

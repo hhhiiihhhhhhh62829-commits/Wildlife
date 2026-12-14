@@ -23,8 +23,29 @@ export class WaterManager {
     this.ripplesUniform = { value: this.ripples };
     this.rippleWriteIdx = 0;
 
+    // 4K streamed caustics & shoreline seafoam textures (initialized with valid 1x1 DataTextures)
+    const dummyWaterTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    dummyWaterTex.wrapS = THREE.RepeatWrapping;
+    dummyWaterTex.wrapT = THREE.RepeatWrapping;
+    dummyWaterTex.needsUpdate = true;
+    this.causticsTexUniform = { value: dummyWaterTex };
+    this.foamTexUniform = { value: dummyWaterTex };
+    this.hasCausticsUniform = { value: 0.0 };
+    this.hasFoamUniform = { value: 0.0 };
+
     this.material = this.createWaterMaterial();
     this.initSplashParticles();
+  }
+
+  apply4kTexture(key, tex) {
+    if (!tex) return;
+    if (key === 'waterCaustics') {
+      this.causticsTexUniform.value = tex;
+      this.hasCausticsUniform.value = 1.0;
+    } else if (key === 'waterFoam') {
+      this.foamTexUniform.value = tex;
+      this.hasFoamUniform.value = 1.0;
+    }
   }
 
   createWaterMaterial() {
@@ -47,6 +68,10 @@ export class WaterManager {
       shader.uniforms.uSkyHorizon = this.skyHorizonUniform;
       shader.uniforms.uSkyZenith = this.skyZenithUniform;
       shader.uniforms.uRipples = this.ripplesUniform;
+      shader.uniforms.uCausticsTex = this.causticsTexUniform;
+      shader.uniforms.uFoamTex = this.foamTexUniform;
+      shader.uniforms.uHasCaustics = this.hasCausticsUniform;
+      shader.uniforms.uHasFoam = this.hasFoamUniform;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -99,6 +124,10 @@ export class WaterManager {
           uniform vec3 uSkyHorizon;
           uniform vec3 uSkyZenith;
           uniform vec4 uRipples[${MAX_RIPPLES}];
+          uniform sampler2D uCausticsTex;
+          uniform sampler2D uFoamTex;
+          uniform float uHasCaustics;
+          uniform float uHasFoam;
           varying float vWaterDepth;
           varying vec3 vWaterWorldPos;
           varying vec3 vViewSunDir;
@@ -144,9 +173,21 @@ export class WaterManager {
           vec3 deepEmeraldBlue = vec3(0.02, 0.14, 0.20);
           vec3 waterCol = mix(shallowTurquoise, deepEmeraldBlue, depthFactor);
 
+          if (uHasCaustics > 0.5) {
+            vec2 cUvA = vWaterWorldPos.xz * 0.055 + vec2(uTime * 0.032, -uTime * 0.024);
+            vec2 cUvB = vWaterWorldPos.xz * 0.038 + vec2(-uTime * 0.021, uTime * 0.028);
+            vec3 cMix = min(texture2D(uCausticsTex, cUvA).rgb, texture2D(uCausticsTex, cUvB).rgb);
+            float shallowCaustics = (1.0 - depthFactor) * smoothstep(-0.02, 0.22, vWaterDepth);
+            waterCol += cMix * shallowCaustics * 0.42;
+          }
+
           // Animated white shoreline foam rings where water meets terrain
           float shoreWave = sin(uTime * 2.4 - vWaterDepth * 14.0 + wNoise(vWaterWorldPos.xz * 1.4) * 3.0);
           float foamNoise = wNoise(vWaterWorldPos.xz * 2.6 + vec2(uTime * 0.32, -uTime * 0.24));
+          if (uHasFoam > 0.5) {
+            float f4k = texture2D(uFoamTex, vWaterWorldPos.xz * 0.12 + vec2(uTime * 0.03, uTime * 0.02)).r;
+            foamNoise = mix(foamNoise, f4k, 0.58);
+          }
           float shoreBand = 1.0 - smoothstep(0.02, 0.62, vWaterDepth);
           float foamRing = shoreBand * smoothstep(0.18, 0.72, foamNoise + shoreWave * 0.22);
 
@@ -222,7 +263,7 @@ export class WaterManager {
         );
     };
 
-    mat.customProgramCacheKey = () => 'elderwild-water-aaa-v3';
+    mat.customProgramCacheKey = () => 'elderwild-water-aaa-4k-v4';
     return mat;
   }
 

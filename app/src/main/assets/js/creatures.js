@@ -260,9 +260,49 @@ export class WildlifeManager {
       if (!Engine || typeof Engine !== 'function') return;
       this.meshyCharEngine = Engine;
 
+      const bakeMarchingCubesToStaticMesh = (root) => {
+        const replacements = [];
+        root.traverse((child) => {
+          if (child.isMesh && child.geometry && typeof child.count === 'number' && child.field instanceof Float32Array) {
+            const activeCount = Math.min(child.count, child.geometry.attributes.position?.count || 0);
+            const geo = new THREE.BufferGeometry();
+            if (activeCount > 0) {
+              for (const attrName of ['position', 'normal', 'uv', 'color']) {
+                const srcAttr = child.geometry.getAttribute(attrName);
+                if (srcAttr && srcAttr.array) {
+                  const itemSize = srcAttr.itemSize;
+                  const sliced = srcAttr.array.slice(0, activeCount * itemSize);
+                  geo.setAttribute(attrName, new THREE.BufferAttribute(sliced, itemSize));
+                }
+              }
+              geo.computeBoundingBox();
+              geo.computeBoundingSphere();
+            }
+            const staticMesh = new THREE.Mesh(geo, child.material);
+            staticMesh.name = child.name || 'BakedMeshyBody';
+            staticMesh.position.copy(child.position);
+            staticMesh.rotation.copy(child.rotation);
+            staticMesh.scale.copy(child.scale);
+            staticMesh.castShadow = true;
+            staticMesh.receiveShadow = true;
+            replacements.push({ parent: child.parent, oldMesh: child, newMesh: staticMesh, activeCount });
+          }
+        });
+        for (const rep of replacements) {
+          if (rep.parent && rep.activeCount > 0) {
+            rep.parent.add(rep.newMesh);
+            rep.parent.remove(rep.oldMesh);
+          } else if (rep.parent) {
+            rep.parent.remove(rep.oldMesh);
+          }
+          rep.oldMesh.geometry?.dispose?.();
+        }
+        return replacements.some((r) => r.activeCount > 0);
+      };
+
       const buildSdfCreature = (species, spec) => {
         try {
-          const sdf = new Engine(26);
+          const sdf = new Engine(48);
           if (typeof sdf.addMuscleSegment !== 'function' || typeof sdf.compileBody !== 'function') {
             return null;
           }
@@ -332,6 +372,7 @@ export class WildlifeManager {
         const spec = CREATURE_SPECS[species];
         const obj = buildSdfCreature(species, spec);
         if (!obj) continue;
+        if (!bakeMarchingCubesToStaticMesh(obj)) continue;
         obj.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(obj);
         const sz = new THREE.Vector3();
@@ -1016,7 +1057,10 @@ export class WildlifeManager {
     if (!list) return;
 
     for (const ent of list) {
-      if (ent.mixer) ent.mixer.stopAllAction();
+      if (ent.mixer) {
+        ent.mixer.stopAllAction();
+        ent.mixer.uncacheRoot(ent.root);
+      }
       this.scene.remove(ent.root);
       const idx = this.entities.indexOf(ent);
       if (idx !== -1) this.entities.splice(idx, 1);
@@ -1200,7 +1244,10 @@ export class WildlifeManager {
             ent.root.position.z
           );
         }
-        if (ent.mixer) ent.mixer.stopAllAction();
+        if (ent.mixer) {
+          ent.mixer.stopAllAction();
+          ent.mixer.uncacheRoot(ent.root);
+        }
         this.scene.remove(ent.root);
         this.entities.splice(i, 1);
         for (const list of this.chunkEntities.values()) {
@@ -1581,6 +1628,32 @@ export class WildlifeManager {
             p.headPivot.rotation.x = THREE.MathUtils.lerp(p.headPivot.rotation.x, headDip * 1.35, dt * 7);
           }
         }
+      } else if (ent.hasMeshyModel) {
+        const isWraith = ent.species === 'ash_wraith';
+        const isGolem = ent.species === 'moss_golem';
+        let bobY = 0;
+        let rollZ = 0;
+        let lungeZ = 0;
+        if (isWraith) {
+          bobY = 0.14 + Math.sin(elapsed * 3.1 + ent.phase) * 0.12;
+          rollZ = Math.sin(elapsed * 2.2 + ent.phase) * 0.06;
+        } else if (moveSpeed > 0.1) {
+          const strideFreq = isGolem ? moveSpeed * 1.45 : moveSpeed * 1.75;
+          const stepWave = Math.sin(elapsed * strideFreq + ent.phase);
+          bobY = Math.abs(stepWave) * (isGolem ? 0.075 : 0.11);
+          rollZ = stepWave * (isGolem ? 0.055 : 0.038);
+        } else {
+          bobY = Math.sin(elapsed * 2.0 + ent.phase) * 0.02;
+        }
+        if (windupPose > 0.5) {
+          bobY += isWraith ? 0.24 : 0.12;
+          lungeZ = -0.14;
+        } else if (windupPose < -0.2) {
+          lungeZ = 0.24;
+        }
+        ent.modelPivot.position.y = THREE.MathUtils.lerp(ent.modelPivot.position.y, bobY, Math.min(1, dt * 10));
+        ent.modelPivot.position.z = THREE.MathUtils.lerp(ent.modelPivot.position.z, lungeZ, Math.min(1, dt * 12));
+        ent.modelPivot.rotation.z = THREE.MathUtils.lerp(ent.modelPivot.rotation.z, rollZ, Math.min(1, dt * 10));
       }
     }
 

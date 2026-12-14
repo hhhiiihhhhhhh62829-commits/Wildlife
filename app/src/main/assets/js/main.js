@@ -15,6 +15,7 @@ import { ProceduralAudioEngine } from './audio.js';
 import { MESHY_URLS, loadMeshyScript } from './meshyAdapter.js';
 
 window.THREE = THREE;
+window.__ELDERWILD_BOOTED__ = true;
 
 let worldReadySent = false;
 
@@ -157,10 +158,9 @@ const terrainManager = new TerrainManager(
 
 const player = new ExplorerController(scene, camera, audioEngine);
 
-reportProgress(65, 'Planting Ancient Forests…');
-terrainManager.prewarmAround(player.position.x, player.position.z, 1);
-reportProgress(82, 'Sowing Wind-Swayed Meadows…');
-propsManager.prewarmGrass(player.position.x, player.position.z);
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(resolve));
+}
 
 // Strictly integrate MeshyGraphics.js texture/AAA polish without overriding 4km Golden Hour Sky
 let meshyGraphics = null;
@@ -181,9 +181,6 @@ async function initMeshyGraphics() {
     meshyHandlesRender = false;
   }
 }
-
-initMeshyGraphics();
-reportProgress(94, 'Kindling Golden Hour Sun…');
 
 function applyPerformanceProfile(tier) {
   const { w, h } = getViewportSize();
@@ -449,7 +446,7 @@ let autoEvalTimer = 0;
 let autoTier = 'balanced';
 let telemetryTimer = 0;
 let beaconTimer = 0;
-let fboVerified = false;
+let fboProbeStage = 0;
 const probePixel = new Uint8Array(4);
 let cachedBeacons = {
   nearestPondDist: 55,
@@ -470,20 +467,49 @@ function renderFrame(dt, elapsed) {
 
   if (useComposer && composer) {
     try {
+      const shouldProbe =
+        ((fboProbeStage === 0 && totalFrames >= 3) || (fboProbeStage === 1 && totalFrames >= 12)) &&
+        gl.drawingBufferWidth > 16 &&
+        gl.drawingBufferHeight > 16;
+      if (shouldProbe) {
+        while (gl.getError() !== gl.NO_ERROR) {}
+      }
+
       composer.render();
-      if (!fboVerified && totalFrames >= 3 && gl.drawingBufferWidth > 4 && gl.drawingBufferHeight > 4) {
-        fboVerified = true;
-        const cx = Math.floor(gl.drawingBufferWidth * 0.5);
-        const cy = Math.floor(gl.drawingBufferHeight * 0.5);
-        gl.readPixels(cx, cy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePixel);
-        if ((probePixel[0] === 0 && probePixel[1] === 0 && probePixel[2] === 0) || gl.getError() !== gl.NO_ERROR) {
+
+      if (shouldProbe) {
+        fboProbeStage++;
+        const probes = [
+          [0.5, 0.85],
+          [0.2, 0.45],
+          [0.8, 0.65],
+        ];
+        let anyNonBlack = false;
+        let hasGlError = false;
+        for (let p = 0; p < probes.length; p++) {
+          const px = Math.floor(gl.drawingBufferWidth * probes[p][0]);
+          const py = Math.floor(gl.drawingBufferHeight * probes[p][1]);
+          gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePixel);
+          if (gl.getError() !== gl.NO_ERROR) {
+            hasGlError = true;
+            break;
+          }
+          if (probePixel[0] > 0 || probePixel[1] > 0 || probePixel[2] > 0) {
+            anyNonBlack = true;
+          }
+        }
+        if (hasGlError || !anyNonBlack) {
           useComposer = false;
+          composer = null;
+          bloomPass = null;
           renderer.render(scene, camera);
         }
       }
       return;
     } catch (_) {
       useComposer = false;
+      composer = null;
+      bloomPass = null;
     }
   }
   renderer.render(scene, camera);
@@ -632,4 +658,24 @@ function animate() {
   }
 }
 
-animate();
+async function bootWorld() {
+  try {
+    await nextFrame();
+    reportProgress(65, 'Planting Ancient Forests…');
+    terrainManager.prewarmAround(player.position.x, player.position.z, 1);
+
+    await nextFrame();
+    reportProgress(82, 'Sowing Wind-Swayed Meadows…');
+    propsManager.prewarmGrass(player.position.x, player.position.z);
+
+    initMeshyGraphics();
+    await nextFrame();
+    reportProgress(94, 'Kindling Golden Hour Sun…');
+    clock.getDelta();
+    animate();
+  } catch (err) {
+    reportEngineError(err);
+  }
+}
+
+bootWorld();

@@ -112,7 +112,8 @@ Sky.SkyShader = {
 			gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
 			gl_Position.z = gl_Position.w; // set z to camera.far
 
-			vSunDirection = normalize( sunPosition );
+			float sunLen = length( sunPosition );
+			vSunDirection = sunLen > 1e-5 ? ( sunPosition / sunLen ) : vec3( 0.0, 1.0, 0.0 );
 
 			vSunE = sunIntensity( dot( vSunDirection, up ) );
 
@@ -158,23 +159,27 @@ Sky.SkyShader = {
 		const float ONE_OVER_FOURPI = 0.07957747154594767;
 
 		float rayleighPhase( float cosTheta ) {
-			return THREE_OVER_SIXTEENPI * ( 1.0 + pow( cosTheta, 2.0 ) );
+			return THREE_OVER_SIXTEENPI * ( 1.0 + cosTheta * cosTheta );
 		}
 
 		float hgPhase( float cosTheta, float g ) {
-			float g2 = pow( g, 2.0 );
-			float inverse = 1.0 / pow( 1.0 - 2.0 * g * cosTheta + g2, 1.5 );
+			float g2 = g * g;
+			float hgDenom = max( 1e-4, 1.0 - 2.0 * g * cosTheta + g2 );
+			float inverse = 1.0 / pow( hgDenom, 1.5 );
 			return ONE_OVER_FOURPI * ( ( 1.0 - g2 ) * inverse );
 		}
 
 		void main() {
 
-			vec3 direction = normalize( vWorldPosition - cameraPosition );
+			vec3 dirRaw = vWorldPosition - cameraPosition;
+			float dirLen = length( dirRaw );
+			vec3 direction = dirLen > 1e-5 ? ( dirRaw / dirLen ) : vec3( 0.0, 1.0, 0.0 );
 
 			// optical length
 			// cutoff angle at 90 to avoid singularity in next formula.
-			float zenithAngle = acos( max( 0.0, dot( up, direction ) ) );
-			float inverse = 1.0 / ( cos( zenithAngle ) + 0.15 * pow( 93.885 - ( ( zenithAngle * 180.0 ) / pi ), -1.253 ) );
+			float zenithAngle = acos( clamp( dot( up, direction ), 0.0, 1.0 ) );
+			float angleTerm = max( 1e-3, 93.885 - ( ( zenithAngle * 180.0 ) / pi ) );
+			float inverse = 1.0 / max( 1e-4, cos( zenithAngle ) + 0.15 * pow( angleTerm, -1.253 ) );
 			float sR = rayleighZenithLength * inverse;
 			float sM = mieZenithLength * inverse;
 
@@ -190,11 +195,14 @@ Sky.SkyShader = {
 			float mPhase = hgPhase( cosTheta, mieDirectionalG );
 			vec3 betaMTheta = vBetaM * mPhase;
 
-			vec3 Lin = pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * ( 1.0 - Fex ), vec3( 1.5 ) );
-			Lin *= mix( vec3( 1.0 ), pow( vSunE * ( ( betaRTheta + betaMTheta ) / ( vBetaR + vBetaM ) ) * Fex, vec3( 1.0 / 2.0 ) ), clamp( pow( 1.0 - dot( up, vSunDirection ), 5.0 ), 0.0, 1.0 ) );
+			vec3 betaSum = max( vec3( 1e-7 ), vBetaR + vBetaM );
+			vec3 scatTerm = max( vec3( 0.0 ), vSunE * ( ( betaRTheta + betaMTheta ) / betaSum ) );
+			vec3 Lin = pow( max( vec3( 1e-5 ), scatTerm * ( 1.0 - Fex ) ), vec3( 1.5 ) );
+			float sunDot = clamp( 1.0 - dot( up, vSunDirection ), 0.0, 2.0 );
+			Lin *= mix( vec3( 1.0 ), pow( max( vec3( 1e-5 ), scatTerm * Fex ), vec3( 0.5 ) ), clamp( pow( max( 1e-5, sunDot ), 5.0 ), 0.0, 1.0 ) );
 
 			// nightsky
-			float theta = acos( direction.y ); // elevation --> y-axis, [-pi/2, pi/2]
+			float theta = acos( clamp( direction.y, -1.0, 1.0 ) ); // elevation --> y-axis, [-pi/2, pi/2]
 			float phi = atan( direction.z, direction.x ); // azimuth --> x-axis [-pi/2, pi/2]
 			vec2 uv = vec2( phi, theta ) / vec2( 2.0 * pi, pi ) + vec2( 0.5, 0.0 );
 			vec3 L0 = vec3( 0.1 ) * Fex;
@@ -205,7 +213,8 @@ Sky.SkyShader = {
 
 			vec3 texColor = ( Lin + L0 ) * 0.04 + vec3( 0.0, 0.0003, 0.00075 );
 
-			vec3 retColor = pow( texColor, vec3( 1.0 / ( 1.2 + ( 1.2 * vSunfade ) ) ) );
+			vec3 retColor = pow( max( vec3( 1e-5 ), texColor ), vec3( 1.0 / ( 1.2 + ( 1.2 * vSunfade ) ) ) );
+			retColor = clamp( retColor, 0.0, 32.0 );
 
 			gl_FragColor = vec4( retColor, 1.0 );
 

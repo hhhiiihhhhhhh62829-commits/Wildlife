@@ -63,7 +63,9 @@ export class WaterManager {
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          vViewSunDir = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          vec3 rawSunView = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
+          float rawSunViewLen = length(rawSunView);
+          vViewSunDir = rawSunViewLen > 1e-5 ? (rawSunView / rawSunViewLen) : vec3(0.0, 1.0, 0.0);
           vec4 wPos = modelMatrix * vec4(transformed, 1.0);
           float depthFactor = clamp(-aTerrainY, 0.0, 1.0);
           float wave = (sin(wPos.x * 0.42 + uTime * 1.55) * 0.032 +
@@ -178,7 +180,9 @@ export class WaterManager {
             float det = dot(dPosX, r1);
             if (abs(det) > 1e-6) {
               vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-              normal = normalize(abs(det) * normal - 0.26 * surfGrad);
+              vec3 nCand = abs(det) * normal - 0.26 * surfGrad;
+              float nLen = length(nCand);
+              if (nLen > 1e-5) normal = nCand / nLen;
             }
           }`
         )
@@ -187,11 +191,14 @@ export class WaterManager {
           `#include <opaque_fragment>
           // Add Fresnel sky/horizon tint and crisp golden sun specular glints before distance fog
           {
-            vec3 V = normalize(vViewPosition);
+            float vLen = length(vViewPosition);
+            vec3 V = vLen > 1e-5 ? (vViewPosition / vLen) : vec3(0.0, 0.0, 1.0);
             float ndotv = clamp(dot(normal, V), 0.0, 1.0);
-            float fresnel = 0.03 + 0.97 * pow(1.0 - ndotv, 5.0);
+            float fresnel = 0.03 + 0.97 * pow(max(0.0001, 1.0 - ndotv), 5.0);
 
-            vec3 worldV = normalize(cameraPosition - vWaterWorldPos);
+            vec3 worldVRaw = cameraPosition - vWaterWorldPos;
+            float wVLen = length(worldVRaw);
+            vec3 worldV = wVLen > 1e-5 ? (worldVRaw / wVLen) : vec3(0.0, 1.0, 0.0);
             float eW = 0.14;
             float rL = dualRippleHeight(vWaterWorldPos.xz - vec2(eW, 0.0), uTime);
             float rR = dualRippleHeight(vWaterWorldPos.xz + vec2(eW, 0.0), uTime);
@@ -203,11 +210,14 @@ export class WaterManager {
             gl_FragColor.rgb = mix(gl_FragColor.rgb, skyRefl, fresnel * 0.38);
 
             // Sparkling sun specular glints across ripples
-            vec3 viewSunDir = normalize(vViewSunDir);
-            vec3 halfVec = normalize(viewSunDir + V);
-            float spec = pow(max(dot(normal, halfVec), 0.0), 220.0);
+            float vsLen = length(vViewSunDir);
+            vec3 viewSunDir = vsLen > 1e-5 ? (vViewSunDir / vsLen) : vec3(0.0, 1.0, 0.0);
+            vec3 halfRaw = viewSunDir + V;
+            float halfLen = length(halfRaw);
+            vec3 halfVec = halfLen > 1e-5 ? (halfRaw / halfLen) : V;
+            float spec = pow(max(dot(normal, halfVec), 0.0001), 220.0);
             float sparkle = smoothstep(0.62, 0.92, wNoise(vWaterWorldPos.xz * 4.5 + uTime * 1.2));
-            gl_FragColor.rgb += uSunColor * spec * (2.2 + sparkle * 2.8);
+            gl_FragColor.rgb = clamp(gl_FragColor.rgb + uSunColor * spec * (2.2 + sparkle * 2.8), 0.0, 32.0);
           }`
         );
     };

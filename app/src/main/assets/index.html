@@ -42,6 +42,35 @@
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <script>
+    (function () {
+      window.__ELDERWILD_BOOTED__ = false;
+      function notifyBootError(msg) {
+        if (window.__ELDERWILD_BOOTED__) return;
+        try {
+          if (window.AndroidBridge && window.AndroidBridge.onEngineError) {
+            window.AndroidBridge.onEngineError(String(msg || 'Failed to start 3D engine'));
+          }
+        } catch (_) {}
+      }
+      window.addEventListener('error', function (ev) {
+        if (!window.__ELDERWILD_BOOTED__) {
+          notifyBootError((ev && (ev.message || (ev.error && ev.error.message))) || 'Script load error');
+        }
+      });
+      window.addEventListener('unhandledrejection', function (ev) {
+        if (!window.__ELDERWILD_BOOTED__) {
+          var reason = ev && ev.reason;
+          notifyBootError((reason && reason.message) || String(reason || 'Module promise rejected'));
+        }
+      });
+      setTimeout(function () {
+        if (!window.__ELDERWILD_BOOTED__) {
+          notifyBootError('3D engine module failed to initialize within 12s');
+        }
+      }, 12000);
+    })();
+  </script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

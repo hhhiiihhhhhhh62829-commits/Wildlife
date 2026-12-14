@@ -91,7 +91,7 @@ export class WorldPropsManager {
       const Gfx = loadedGfx ? (loadedGfx.exportValue || loadedGfx.module?.MeshyGraphics) : null;
       if (Gfx && typeof Gfx.createBarkTextures === 'function') {
         try {
-          const barkTex = Gfx.createBarkTextures(256);
+          const barkTex = Gfx.createBarkTextures(512);
           if (barkTex?.map && barkTex?.bumpMap && this.trunkMat) {
             this.trunkMat.map = barkTex.map;
             this.trunkMat.bumpMap = barkTex.bumpMap;
@@ -212,7 +212,7 @@ export class WorldPropsManager {
     obj.traverse((child) => {
       if (child.isInstancedMesh && child.geometry) {
         const baseG = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
-        const step = child.count > 450 ? 3 : 2;
+        const step = 1;
         for (let i = 0; i < child.count; i += step) {
           child.getMatrixAt(i, instMat);
           const g = baseG.clone();
@@ -265,8 +265,25 @@ export class WorldPropsManager {
     const mergeSafe = (geos) => {
       if (geos.length === 0) return null;
       if (geos.length === 1) return geos[0];
+      const needsColor = geos.some((g) => Boolean(g.attributes.color));
+      const allowed = new Set(needsColor ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal', 'uv']);
+      for (const g of geos) {
+        for (const key of Object.keys(g.attributes)) {
+          if (!allowed.has(key)) g.deleteAttribute(key);
+        }
+        const vCount = g.attributes.position ? g.attributes.position.count : 0;
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv && vCount > 0) {
+          g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
+        }
+        if (needsColor && !g.attributes.color && vCount > 0) {
+          const cols = new Float32Array(vCount * 3);
+          cols.fill(1.0);
+          g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        }
+      }
       try {
-        return mergeGeometries(geos, false);
+        return mergeGeometries(geos, false) || geos[0];
       } catch (_) {
         return geos[0];
       }

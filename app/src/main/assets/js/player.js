@@ -543,7 +543,7 @@ export class ExplorerController {
       if (Gfx) {
         if (typeof Gfx.createSkinTextures === 'function' && this.heroSkinMat) {
           try {
-            const skinTex = Gfx.createSkinTextures(256);
+            const skinTex = Gfx.createSkinTextures(512);
             if (skinTex?.bumpMap) {
               this.heroSkinMat.bumpMap = skinTex.bumpMap;
               this.heroSkinMat.bumpScale = 0.0025;
@@ -553,7 +553,7 @@ export class ExplorerController {
         }
         if (typeof Gfx.createIrisTexture === 'function' && this.heroEyeMat) {
           try {
-            const irisTex = Gfx.createIrisTexture('#2e6f95', 128);
+            const irisTex = Gfx.createIrisTexture('#2e6f95', 256);
             this.heroEyeMat.map = irisTex;
             this.heroEyeMat.needsUpdate = true;
           } catch (_) {}
@@ -564,7 +564,7 @@ export class ExplorerController {
       if (!Engine || typeof Engine !== 'function') return false;
 
       // Sculpt wind-swept Bezier hair strands onto The Wanderer using MeshyCharEngine
-      const strandBuilder = new Engine(24);
+      const strandBuilder = new Engine(44);
       if (typeof strandBuilder.addTaperedStrand === 'function') {
         strandBuilder
           .addTaperedStrand({
@@ -668,6 +668,7 @@ export class ExplorerController {
 
     this.externalBones = this.findRigLimbs(rig);
     this.externalRig = rig;
+    this.externalRig.visible = !this.firstPerson;
     this.wandererRoot.visible = false;
     this.meshGroup.add(rig);
 
@@ -856,7 +857,13 @@ export class ExplorerController {
 
   toggleCameraMode() {
     this.firstPerson = !this.firstPerson;
-    this.meshGroup.visible = !this.firstPerson;
+    const showBody = !this.firstPerson;
+    if (this.wandererRoot) this.wandererRoot.visible = showBody && !this.externalRig;
+    if (this.externalRig) this.externalRig.visible = showBody;
+    if (this.cloakMesh) this.cloakMesh.visible = showBody;
+    if (this.scarfMesh) this.scarfMesh.visible = showBody;
+    if (this.backPackGroup) this.backPackGroup.visible = showBody;
+    if (this.buffAuraRing && !showBody) this.buffAuraRing.visible = false;
   }
 
   updateClothPhysics(dt, elapsed, horizSpeed, verticalVel) {
@@ -1122,7 +1129,7 @@ export class ExplorerController {
 
     // Golden Buff Aura
     if (this.buffTimer > 0) {
-      this.buffAuraRing.visible = true;
+      this.buffAuraRing.visible = !this.firstPerson;
       this.buffAuraRing.scale.setScalar(0.85 + Math.sin(elapsed * 5.0) * 0.15);
       this.buffAuraMat.opacity = Math.min(0.55, this.buffTimer * 0.25);
     } else {
@@ -1273,77 +1280,76 @@ export class ExplorerController {
       this.rightThigh.rotation.x = 0.25;
       this.leftCalf.rotation.x = 0.72;
       this.rightCalf.rotation.x = 0.28;
-      return;
-    }
-
-    // Grounded Walk / Sprint / Idle with Slope Foot Grounding
-    this.hips.rotation.z = THREE.MathUtils.lerp(this.hips.rotation.z, 0, L);
-    this.leftUpperArm.rotation.z = THREE.MathUtils.lerp(this.leftUpperArm.rotation.z, -0.08, L);
-    this.rightUpperArm.rotation.z = THREE.MathUtils.lerp(this.rightUpperArm.rotation.z, 0.08, L);
-
-    if (horizSpeed > 0.4) {
-      const freq = canSprint ? 12.6 : 8.2;
-      this.stridePhase += dt * freq;
-      const swing = Math.sin(this.stridePhase);
-      const liftL = Math.max(0, Math.cos(this.stridePhase));
-      const liftR = Math.max(0, -Math.cos(this.stridePhase));
-      const amp = canSprint ? 0.74 : 0.48;
-
-      const forwardLean = canSprint ? -0.24 : -0.10;
-      const bounce = Math.abs(Math.sin(this.stridePhase)) * (canSprint ? 0.07 : 0.035);
-      this.hips.position.y = THREE.MathUtils.lerp(this.hips.position.y, 0.93 + bounce, L);
-      this.hips.rotation.x = THREE.MathUtils.lerp(this.hips.rotation.x, forwardLean, L);
-      this.spine.rotation.x = THREE.MathUtils.lerp(this.spine.rotation.x, -forwardLean * 0.35, L);
-      this.spine.rotation.y = swing * 0.12;
-      this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -forwardLean * 0.4, L);
-      this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, 0, L);
-
-      this.leftThigh.rotation.x = swing * amp;
-      this.rightThigh.rotation.x = -swing * amp;
-      this.leftCalf.rotation.x = liftL * (canSprint ? 0.92 : 0.52);
-      this.rightCalf.rotation.x = liftR * (canSprint ? 0.92 : 0.52);
-
-      // Subtle ankle tilt matching mountain terrain slope
-      const slopeTilt = THREE.MathUtils.clamp((1 - gNorm.y) * 0.75, 0, 0.35);
-      this.leftFoot.rotation.x = -swing * 0.25 + slopeTilt;
-      this.rightFoot.rotation.x = swing * 0.25 + slopeTilt;
-
-      this.leftUpperArm.rotation.x = -swing * amp * 0.85;
-      this.rightUpperArm.rotation.x = swing * amp * 0.85;
-      this.leftForeArm.rotation.x = -0.35 - Math.max(0, -swing) * 0.45;
-      this.rightForeArm.rotation.x = -0.35 - Math.max(0, swing) * 0.45;
     } else {
-      // Idle: Breathing chest rise, relaxed weight shift & subtle head glance
-      const breath = Math.sin(elapsed * 2.1);
-      const glance = Math.sin(elapsed * 0.55) * 0.16;
+      // Grounded Walk / Sprint / Idle with Slope Foot Grounding
+      this.hips.rotation.z = THREE.MathUtils.lerp(this.hips.rotation.z, 0, L);
+      this.leftUpperArm.rotation.z = THREE.MathUtils.lerp(this.leftUpperArm.rotation.z, -0.08, L);
+      this.rightUpperArm.rotation.z = THREE.MathUtils.lerp(this.rightUpperArm.rotation.z, 0.08, L);
 
-      // Inverse foot slope grounding on uneven hills
-      const facing = this.meshGroup.rotation.y;
-      const sideX = Math.cos(facing) * 0.14;
-      const sideZ = -Math.sin(facing) * 0.14;
-      const hL = getTerrainHeight(this.position.x - sideX, this.position.z - sideZ);
-      const hR = getTerrainHeight(this.position.x + sideX, this.position.z + sideZ);
-      const diff = THREE.MathUtils.clamp(hL - hR, -0.22, 0.22);
+      if (horizSpeed > 0.4) {
+        const freq = canSprint ? 12.6 : 8.2;
+        this.stridePhase += dt * freq;
+        const swing = Math.sin(this.stridePhase);
+        const liftL = Math.max(0, Math.cos(this.stridePhase));
+        const liftR = Math.max(0, -Math.cos(this.stridePhase));
+        const amp = canSprint ? 0.74 : 0.48;
 
-      this.hips.position.y = THREE.MathUtils.lerp(this.hips.position.y, 0.93 - Math.abs(diff) * 0.28, L);
-      this.hips.rotation.x = THREE.MathUtils.lerp(this.hips.rotation.x, 0, L);
-      this.spine.rotation.x = breath * 0.025;
-      this.spine.rotation.y = THREE.MathUtils.lerp(this.spine.rotation.y, 0, L);
-      this.chest.position.y = 0.22 + breath * 0.008;
-      this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, glance, L * 0.4);
-      this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, 0.02 + breath * 0.02, L);
+        const forwardLean = canSprint ? -0.24 : -0.10;
+        const bounce = Math.abs(Math.sin(this.stridePhase)) * (canSprint ? 0.07 : 0.035);
+        this.hips.position.y = THREE.MathUtils.lerp(this.hips.position.y, 0.93 + bounce, L);
+        this.hips.rotation.x = THREE.MathUtils.lerp(this.hips.rotation.x, forwardLean, L);
+        this.spine.rotation.x = THREE.MathUtils.lerp(this.spine.rotation.x, -forwardLean * 0.35, L);
+        this.spine.rotation.y = swing * 0.12;
+        this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -forwardLean * 0.4, L);
+        this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, 0, L);
 
-      this.leftThigh.rotation.x = THREE.MathUtils.lerp(this.leftThigh.rotation.x, diff > 0 ? -diff * 1.4 : 0.04, L);
-      this.rightThigh.rotation.x = THREE.MathUtils.lerp(this.rightThigh.rotation.x, diff < 0 ? diff * 1.4 : -0.04, L);
-      this.leftCalf.rotation.x = THREE.MathUtils.lerp(this.leftCalf.rotation.x, diff > 0 ? diff * 1.8 : 0.04, L);
-      this.rightCalf.rotation.x = THREE.MathUtils.lerp(this.rightCalf.rotation.x, diff < 0 ? -diff * 1.8 : 0.04, L);
-      this.leftFoot.rotation.x = 0;
-      this.rightFoot.rotation.x = 0;
+        this.leftThigh.rotation.x = swing * amp;
+        this.rightThigh.rotation.x = -swing * amp;
+        this.leftCalf.rotation.x = liftL * (canSprint ? 0.92 : 0.52);
+        this.rightCalf.rotation.x = liftR * (canSprint ? 0.92 : 0.52);
 
-      this.leftUpperArm.rotation.x = THREE.MathUtils.lerp(this.leftUpperArm.rotation.x, 0.04 + breath * 0.02, L);
-      this.rightUpperArm.rotation.x = THREE.MathUtils.lerp(this.rightUpperArm.rotation.x, 0.04 - breath * 0.02, L);
-      this.leftForeArm.rotation.x = THREE.MathUtils.lerp(this.leftForeArm.rotation.x, -0.16, L);
-      this.rightForeArm.rotation.x = THREE.MathUtils.lerp(this.rightForeArm.rotation.x, -0.16, L);
+        // Subtle ankle tilt matching mountain terrain slope
+        const slopeTilt = THREE.MathUtils.clamp((1 - gNorm.y) * 0.75, 0, 0.35);
+        this.leftFoot.rotation.x = -swing * 0.25 + slopeTilt;
+        this.rightFoot.rotation.x = swing * 0.25 + slopeTilt;
+
+        this.leftUpperArm.rotation.x = -swing * amp * 0.85;
+        this.rightUpperArm.rotation.x = swing * amp * 0.85;
+        this.leftForeArm.rotation.x = -0.35 - Math.max(0, -swing) * 0.45;
+        this.rightForeArm.rotation.x = -0.35 - Math.max(0, swing) * 0.45;
+      } else {
+        // Idle: Breathing chest rise, relaxed weight shift & subtle head glance
+        const breath = Math.sin(elapsed * 2.1);
+        const glance = Math.sin(elapsed * 0.55) * 0.16;
+
+        // Inverse foot slope grounding on uneven hills
+        const facing = this.meshGroup.rotation.y;
+        const sideX = Math.cos(facing) * 0.14;
+        const sideZ = -Math.sin(facing) * 0.14;
+        const hL = getTerrainHeight(this.position.x - sideX, this.position.z - sideZ);
+        const hR = getTerrainHeight(this.position.x + sideX, this.position.z + sideZ);
+        const diff = THREE.MathUtils.clamp(hL - hR, -0.22, 0.22);
+
+        this.hips.position.y = THREE.MathUtils.lerp(this.hips.position.y, 0.93 - Math.abs(diff) * 0.28, L);
+        this.hips.rotation.x = THREE.MathUtils.lerp(this.hips.rotation.x, 0, L);
+        this.spine.rotation.x = breath * 0.025;
+        this.spine.rotation.y = THREE.MathUtils.lerp(this.spine.rotation.y, 0, L);
+        this.chest.position.y = 0.22 + breath * 0.008;
+        this.head.rotation.y = THREE.MathUtils.lerp(this.head.rotation.y, glance, L * 0.4);
+        this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, 0.02 + breath * 0.02, L);
+
+        this.leftThigh.rotation.x = THREE.MathUtils.lerp(this.leftThigh.rotation.x, diff > 0 ? -diff * 1.4 : 0.04, L);
+        this.rightThigh.rotation.x = THREE.MathUtils.lerp(this.rightThigh.rotation.x, diff < 0 ? diff * 1.4 : -0.04, L);
+        this.leftCalf.rotation.x = THREE.MathUtils.lerp(this.leftCalf.rotation.x, diff > 0 ? diff * 1.8 : 0.04, L);
+        this.rightCalf.rotation.x = THREE.MathUtils.lerp(this.rightCalf.rotation.x, diff < 0 ? -diff * 1.8 : 0.04, L);
+        this.leftFoot.rotation.x = 0;
+        this.rightFoot.rotation.x = 0;
+
+        this.leftUpperArm.rotation.x = THREE.MathUtils.lerp(this.leftUpperArm.rotation.x, 0.04 + breath * 0.02, L);
+        this.rightUpperArm.rotation.x = THREE.MathUtils.lerp(this.rightUpperArm.rotation.x, 0.04 - breath * 0.02, L);
+        this.leftForeArm.rotation.x = THREE.MathUtils.lerp(this.leftForeArm.rotation.x, -0.16, L);
+        this.rightForeArm.rotation.x = THREE.MathUtils.lerp(this.rightForeArm.rotation.x, -0.16, L);
+      }
     }
 
     if (this.attackSwingTimer > 0) {
@@ -1364,10 +1370,9 @@ export class ExplorerController {
     const showTrails = this.isGliding && this.glideDeploy > 0.55;
     const updateRibbon = (ribbon, tipObj) => {
       if (showTrails) {
-        const wp = new THREE.Vector3();
+        const wp = ribbon.history.length >= TRAIL_SEGMENTS ? ribbon.history.pop() : new THREE.Vector3();
         tipObj.getWorldPosition(wp);
         ribbon.history.unshift(wp);
-        if (ribbon.history.length > TRAIL_SEGMENTS) ribbon.history.pop();
         const attr = ribbon.geo.attributes.position;
         for (let i = 0; i < TRAIL_SEGMENTS; i++) {
           const p = ribbon.history[Math.min(i, ribbon.history.length - 1)] || wp;

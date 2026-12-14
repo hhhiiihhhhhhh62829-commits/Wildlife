@@ -171,7 +171,9 @@ export function createTerrainMaterial() {
             float distFade = 1.0 - smoothstep(28.0, 125.0, length(vViewPosition));
             float bumpScale = mix(0.22, 0.48, smoothstep(0.18, 0.5, bSlope)) * distFade;
             vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-            normal = normalize(abs(det) * normal - bumpScale * surfGrad);
+            vec3 nCand = abs(det) * normal - bumpScale * surfGrad;
+            float nLen = length(nCand);
+            if (nLen > 1e-5) normal = nCand / nLen;
           }
         }`
       );

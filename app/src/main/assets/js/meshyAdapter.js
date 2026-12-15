@@ -82,49 +82,49 @@ export async function loadMeshyScript(importKey, cdnUrl, globalCandidates = [], 
       }
     }
 
-    // 2. Try CDN fetch with tight timeout so slow/offline mobile networks fail fast
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    let source = '';
-    try {
-      const resp = await fetch(cdnUrl, {
-        mode: 'cors',
-        cache: 'default',
-        signal: controller ? controller.signal : undefined,
-      }).catch(() => null);
-      if (resp && resp.ok) {
-        source = await resp.text();
-      }
-    } catch (_) {
-      source = '';
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-
+    // 2. Load bundled local Meshy module instantaneously first (zero network latency / offline-safe)
     let mod = null;
-    const looksEsm =
-      source &&
-      (/\bexport\s+(?:default|const|let|var|function|class|\{)/.test(source) ||
-        /\bimport\s+[\w*{]/.test(source));
-
-    if (source && looksEsm) {
-      const patched = rewriteMeshyImports(source);
-      const blobUrl = URL.createObjectURL(new Blob([patched], { type: 'application/javascript' }));
-      try {
-        mod = await import(/* @vite-ignore */ blobUrl);
-      } catch (_) {
-        mod = null;
-      } finally {
-        URL.revokeObjectURL(blobUrl);
-      }
+    try {
+      mod = await import(importKey);
+    } catch (_) {
+      mod = null;
     }
 
-    // 3. Offline / fallback to bundled local module via importmap
-    if (!mod) {
+    // 3. Optional CDN fallback only if local bundled module is absent
+    let source = '';
+    if (!mod && cdnUrl) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
       try {
-        mod = await import(importKey);
+        const resp = await fetch(cdnUrl, {
+          mode: 'cors',
+          cache: 'default',
+          signal: controller ? controller.signal : undefined,
+        }).catch(() => null);
+        if (resp && resp.ok) {
+          source = await resp.text();
+        }
       } catch (_) {
-        mod = null;
+        source = '';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+
+      const looksEsm =
+        source &&
+        (/\bexport\s+(?:default|const|let|var|function|class|\{)/.test(source) ||
+          /\bimport\s+[\w*{]/.test(source));
+
+      if (source && looksEsm) {
+        const patched = rewriteMeshyImports(source);
+        const blobUrl = URL.createObjectURL(new Blob([patched], { type: 'application/javascript' }));
+        try {
+          mod = await import(/* @vite-ignore */ blobUrl);
+        } catch (_) {
+          mod = null;
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
       }
     }
 

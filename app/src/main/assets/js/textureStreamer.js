@@ -1,31 +1,44 @@
 import * as THREE from 'three';
 
 export const TEXTURE_4K_MANIFEST = [
+  // Primary Terrain & Biomes
   { key: 'meadowAlbedo', url: './textures/4k/terrain_meadow_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'terrain' },
+  { key: 'savannaAlbedo', url: './textures/4k/terrain_savanna_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'terrain' },
+  { key: 'sakuraAlbedo', url: './textures/4k/terrain_sakura_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'terrain' },
+  { key: 'tundraAlbedo', url: './textures/4k/terrain_tundra_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'terrain' },
   { key: 'rockAlbedo', url: './textures/4k/terrain_rock_albedo_4k.png', srgb: true, repeat: [2, 2], tier: 'primary', group: 'terrain' },
   { key: 'shoreAlbedo', url: './textures/4k/terrain_shore_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'secondary', group: 'terrain' },
   { key: 'meadowNormal', url: './textures/4k/terrain_meadow_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'terrain' },
+  { key: 'savannaNormal', url: './textures/4k/terrain_savanna_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'terrain' },
+  { key: 'tundraNormal', url: './textures/4k/terrain_tundra_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'terrain' },
   { key: 'rockNormal', url: './textures/4k/terrain_rock_normal_4k.png', srgb: false, repeat: [2, 2], tier: 'secondary', group: 'props' },
   { key: 'shoreNormal', url: './textures/4k/terrain_shore_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'terrain' },
 
+  // Flora, Trees, Sakura, Ice & Foliage
   { key: 'barkAlbedo', url: './textures/4k/bark_oak_albedo_4k.png', srgb: true, repeat: [2, 3], tier: 'primary', group: 'props' },
   { key: 'barkNormal', url: './textures/4k/bark_oak_normal_4k.png', srgb: false, repeat: [2, 3], tier: 'secondary', group: 'props' },
   { key: 'barkRoughness', url: './textures/4k/bark_oak_roughness_4k.png', srgb: false, repeat: [2, 3], tier: 'secondary', group: 'props' },
+  { key: 'acaciaBarkAlbedo', url: './textures/4k/bark_acacia_albedo_4k.png', srgb: true, repeat: [2, 3], tier: 'secondary', group: 'props' },
+  { key: 'sakuraBarkAlbedo', url: './textures/4k/bark_sakura_albedo_4k.png', srgb: true, repeat: [2, 3], tier: 'secondary', group: 'props' },
   { key: 'leafAlbedo', url: './textures/4k/foliage_leaf_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'props' },
   { key: 'leafNormal', url: './textures/4k/foliage_leaf_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'props' },
+  { key: 'sakuraBlossomAlbedo', url: './textures/4k/sakura_blossom_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'props' },
+  { key: 'sakuraBlossomNormal', url: './textures/4k/sakura_blossom_normal_4k.png', srgb: false, repeat: [1, 1], tier: 'secondary', group: 'props' },
+  { key: 'iceCrystalAlbedo', url: './textures/4k/ice_crystal_albedo_4k.png', srgb: true, repeat: [2, 2], tier: 'secondary', group: 'props' },
   { key: 'grassAlbedo', url: './textures/4k/grass_blade_albedo_4k.png', srgb: true, repeat: [1, 1], tier: 'secondary', group: 'props' },
 
+  // Water & Atmosphere
   { key: 'waterCaustics', url: './textures/4k/water_caustics_4k.png', srgb: true, repeat: [1, 1], tier: 'primary', group: 'water' },
   { key: 'waterFoam', url: './textures/4k/water_foam_4k.png', srgb: true, repeat: [1, 1], tier: 'secondary', group: 'water' },
+  { key: 'skyNebula', url: './textures/4k/sky_nebula_4k.png', srgb: true, repeat: [1, 1], tier: 'secondary', group: 'sky' },
 
+  // Hero Armor, Leather, Cloak & Micro-Skin
   { key: 'heroTunicAlbedo', url: './textures/4k/hero_tunic_albedo_4k.png', srgb: true, repeat: [2, 2], tier: 'primary', group: 'player' },
   { key: 'heroTunicNormal', url: './textures/4k/hero_tunic_normal_4k.png', srgb: false, repeat: [2, 2], tier: 'secondary', group: 'player' },
   { key: 'heroLeatherAlbedo', url: './textures/4k/hero_leather_albedo_4k.png', srgb: true, repeat: [2, 2], tier: 'secondary', group: 'player' },
   { key: 'heroLeatherNormal', url: './textures/4k/hero_leather_normal_4k.png', srgb: false, repeat: [2, 2], tier: 'secondary', group: 'player' },
   { key: 'heroCloakWeave', url: './textures/4k/hero_cloak_weave_4k.png', srgb: true, repeat: [3, 3], tier: 'secondary', group: 'player' },
   { key: 'heroSkinMicro', url: './textures/4k/hero_skin_micro_4k.png', srgb: false, repeat: [4, 4], tier: 'secondary', group: 'player' },
-
-  { key: 'skyNebula', url: './textures/4k/sky_nebula_4k.png', srgb: true, repeat: [1, 1], tier: 'secondary', group: 'sky' },
 ];
 
 export class Texture4KStreamer {
@@ -58,18 +71,19 @@ export class Texture4KStreamer {
   getTargetResolution(tierType, qualityTier) {
     const { maxTexSize, deviceMemory, isSoftwareGl } = this.hwCaps;
     if (isSoftwareGl || deviceMemory < 3) {
-      return Math.min(maxTexSize, tierType === 'primary' ? 1024 : 512);
+      return Math.min(maxTexSize, tierType === 'primary' ? 512 : 256);
     }
     if (qualityTier === 'high') {
-      const target = tierType === 'primary' ? 4096 : 2048;
-      return Math.min(maxTexSize, target);
+      const prim = deviceMemory >= 8 ? 4096 : 2048;
+      const sec = deviceMemory >= 8 ? 1024 : 512;
+      return Math.min(maxTexSize, tierType === 'primary' ? prim : sec);
     }
     if (qualityTier === 'smooth') {
-      return Math.min(maxTexSize, tierType === 'primary' ? 1024 : 512);
+      return Math.min(maxTexSize, tierType === 'primary' ? 512 : 256);
     }
-    // balanced / auto
-    const prim = deviceMemory >= 6 ? 2048 : 1024;
-    const sec = deviceMemory >= 6 ? 1024 : 512;
+    // balanced / auto — keep 31 textures safely inside ~75MB mobile VRAM
+    const prim = deviceMemory >= 6 ? 1024 : 512;
+    const sec = 512;
     return Math.min(maxTexSize, tierType === 'primary' ? prim : sec);
   }
 

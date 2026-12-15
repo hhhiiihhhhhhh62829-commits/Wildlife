@@ -191,17 +191,17 @@ export class ExplorerController {
     this.hips.position.set(0, 0.93, 0);
     this.wandererRoot.add(this.hips);
 
-    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.175, 0.18, 12), trouserMat);
+    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.175, 0.18, 18), trouserMat);
     pelvis.scale.set(1.15, 1.0, 0.82);
     this.hips.add(pelvis);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.185, 0.07, 14), leatherMat);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.185, 0.07, 20), leatherMat);
     belt.position.y = 0.06;
     belt.scale.set(1.14, 1.0, 0.84);
     const beltClasp = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.075, 0.04), bronzeGoldMat);
     beltClasp.position.set(0, 0.06, -0.155);
     const tunicSkirt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.25, 0.28, 14, 1, true),
+      new THREE.CylinderGeometry(0.18, 0.25, 0.28, 20, 2, true),
       emeraldTunicMat
     );
     tunicSkirt.position.y = -0.07;
@@ -213,7 +213,7 @@ export class ExplorerController {
     this.spine.position.set(0, 0.09, 0);
     this.hips.add(this.spine);
 
-    const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.155, 0.22, 12), emeraldTunicMat);
+    const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.155, 0.22, 18), emeraldTunicMat);
     waist.position.y = 0.11;
     waist.scale.set(1.12, 1.0, 0.8);
     this.spine.add(waist);
@@ -222,20 +222,20 @@ export class ExplorerController {
     this.chest.position.set(0, 0.22, 0);
     this.spine.add(this.chest);
 
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.168, 0.30, 14), emeraldTunicMat);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.168, 0.30, 20), emeraldTunicMat);
     torso.position.y = 0.15;
     torso.scale.set(1.16, 1.0, 0.78);
-    const leatherHarness = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.172, 0.22, 12), leatherMat);
+    const leatherHarness = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.172, 0.22, 20), leatherMat);
     leatherHarness.position.y = 0.16;
     leatherHarness.scale.set(1.16, 1.0, 0.81);
-    const chestClasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), bronzeGoldMat);
+    const chestClasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 1), bronzeGoldMat);
     chestClasp.position.set(0, 0.22, -0.175);
     chestClasp.scale.set(0.95, 1.25, 0.45);
     this.chest.add(torso, leatherHarness, chestClasp);
 
     // Shoulder Pauldrons
     const pauldronL = new THREE.Mesh(
-      new THREE.SphereGeometry(0.125, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      new THREE.SphereGeometry(0.128, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
       bronzeGoldMat
     );
     pauldronL.position.set(-0.235, 0.28, 0);
@@ -246,7 +246,7 @@ export class ExplorerController {
     this.chest.add(pauldronL, pauldronR);
 
     // Wrapped Collar Scarf
-    const collarScarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.052, 8, 18), scarfMat);
+    const collarScarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.052, 12, 24), scarfMat);
     collarScarf.rotation.x = Math.PI / 2 + 0.08;
     collarScarf.position.set(0, 0.33, 0.01);
     this.chest.add(collarScarf);
@@ -256,28 +256,29 @@ export class ExplorerController {
     this.head.position.set(0, 0.35, 0);
     this.chest.add(this.head);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.10, 10), skinMat);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.10, 14), skinMat);
     neck.position.y = 0.04;
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.122, 16, 14), skinMat);
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.122, 24, 20), skinMat);
     cranium.position.set(0, 0.17, -0.01);
     cranium.scale.set(0.88, 1.06, 0.96);
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.085, 0.11), skinMat);
-    jaw.position.set(0, 0.105, -0.035);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 5), skinMat);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 12), skinMat);
+    jaw.position.set(0, 0.105, -0.032);
+    jaw.scale.set(0.76, 0.65, 0.78);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.045, 8), skinMat);
     nose.rotation.x = -Math.PI * 0.42;
     nose.position.set(0, 0.165, -0.125);
 
     // Subtle warm eyes
-    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), eyeGlowMat);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 12, 12), eyeGlowMat);
     eyeL.position.set(-0.042, 0.185, -0.112);
     const eyeR = eyeL.clone();
     eyeR.position.x = 0.042;
 
     // Wind-swept hair & Adventurer's Hood
-    const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.132, 14, 10), hairMat);
+    const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.132, 20, 16), hairMat);
     hairBack.position.set(0, 0.19, 0.015);
     hairBack.scale.set(0.95, 0.96, 1.02);
-    const hairBang1 = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 6), hairMat);
+    const hairBang1 = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 10), hairMat);
     hairBang1.position.set(-0.045, 0.25, -0.09);
     hairBang1.rotation.set(-0.95, 0.2, 0.35);
     const hairBang2 = hairBang1.clone();
@@ -285,13 +286,13 @@ export class ExplorerController {
     hairBang2.rotation.set(-1.05, -0.2, -0.25);
 
     const hood = new THREE.Mesh(
-      new THREE.SphereGeometry(0.155, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.72),
+      new THREE.SphereGeometry(0.155, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.72),
       cloakMat
     );
     hood.position.set(0, 0.185, 0.03);
     hood.rotation.x = 0.32;
     hood.scale.set(1.02, 1.08, 1.12);
-    const hoodTail = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.26, 8), cloakMat);
+    const hoodTail = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.26, 14), cloakMat);
     hoodTail.position.set(0, 0.22, 0.15);
     hoodTail.rotation.x = -0.82;
 
@@ -388,7 +389,7 @@ export class ExplorerController {
       const upper = new THREE.Group();
       upper.position.set(side * 0.255, 0.26, 0);
 
-      const shoulderMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.21, 5, 8), emeraldTunicMat);
+      const shoulderMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.21, 8, 14), emeraldTunicMat);
       shoulderMesh.position.y = -0.13;
       upper.add(shoulderMesh);
 
@@ -396,12 +397,12 @@ export class ExplorerController {
       foreArm.position.set(0, -0.26, 0);
       upper.add(foreArm);
 
-      const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.22, 8), leatherMat);
+      const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.22, 14), leatherMat);
       bracer.position.y = -0.12;
-      const cuffRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 6, 12), bronzeGoldMat);
+      const cuffRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 8, 18), bronzeGoldMat);
       cuffRing.rotation.x = Math.PI / 2;
       cuffRing.position.y = -0.04;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 12), skinMat);
       hand.position.y = -0.25;
       foreArm.add(bracer, cuffRing, hand);
 
@@ -420,7 +421,7 @@ export class ExplorerController {
     const bladeGroup = new THREE.Group();
     bladeGroup.position.set(0, -0.25, -0.02);
     bladeGroup.rotation.x = Math.PI * 0.48;
-    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.18, 6), leatherMat);
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.18, 10), leatherMat);
     const guard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.035), bronzeGoldMat);
     guard.position.y = 0.09;
     const steelMat = new THREE.MeshStandardMaterial({
@@ -432,7 +433,7 @@ export class ExplorerController {
     });
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.66, 0.015), steelMat);
     blade.position.y = 0.43;
-    const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.14, 4), steelMat);
+    const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.14, 6), steelMat);
     bladeTip.position.y = 0.82;
     bladeGroup.add(hilt, guard, blade, bladeTip);
     this.rightForeArm.add(bladeGroup);
@@ -443,7 +444,7 @@ export class ExplorerController {
       const thigh = new THREE.Group();
       thigh.position.set(side * 0.115, -0.04, 0);
 
-      const thighMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.27, 6, 10), trouserMat);
+      const thighMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.27, 8, 14), trouserMat);
       thighMesh.position.y = -0.19;
       thigh.add(thighMesh);
 
@@ -451,20 +452,22 @@ export class ExplorerController {
       calf.position.set(0, -0.41, 0);
       thigh.add(calf);
 
-      const kneeGuard = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), bronzeGoldMat);
+      const kneeGuard = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 12), bronzeGoldMat);
       kneeGuard.position.set(0, 0.0, -0.02);
       kneeGuard.scale.set(0.92, 0.85, 1.05);
 
-      const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.34, 10), leatherMat);
+      const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.34, 14), leatherMat);
       bootShaft.position.y = -0.20;
-      const bootCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.072, 0.065, 10), leatherMat);
+      const bootCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.072, 0.065, 14), leatherMat);
       bootCuff.position.y = -0.05;
       const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.035, 0.03), bronzeGoldMat);
       buckle.position.set(0, -0.12, -0.065);
 
       const foot = new THREE.Group();
       foot.position.set(0, -0.39, 0);
-      const bootShoe = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.085, 0.23), leatherMat);
+      const bootShoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.13, 6, 10), leatherMat);
+      bootShoe.rotation.x = Math.PI / 2;
+      bootShoe.scale.set(1.05, 1.0, 0.78);
       bootShoe.position.set(0, -0.045, -0.045);
       foot.add(bootShoe);
 
@@ -548,17 +551,17 @@ export class ExplorerController {
       if (Gfx) {
         if (typeof Gfx.createSkinTextures === 'function' && this.heroSkinMat) {
           try {
-            const skinTex = Gfx.createSkinTextures(512);
+            const skinTex = Gfx.createSkinTextures(1024);
             if (skinTex?.bumpMap) {
               this.heroSkinMat.bumpMap = skinTex.bumpMap;
-              this.heroSkinMat.bumpScale = 0.0025;
+              this.heroSkinMat.bumpScale = 0.003;
               this.heroSkinMat.needsUpdate = true;
             }
           } catch (_) {}
         }
         if (typeof Gfx.createIrisTexture === 'function' && this.heroEyeMat) {
           try {
-            const irisTex = Gfx.createIrisTexture('#2e6f95', 256);
+            const irisTex = Gfx.createIrisTexture('#2e6f95', 512);
             this.heroEyeMat.map = irisTex;
             this.heroEyeMat.needsUpdate = true;
           } catch (_) {}
@@ -568,8 +571,8 @@ export class ExplorerController {
       const Engine = loadedChar ? (loadedChar.exportValue || loadedChar.module?.MeshyCharEngine) : null;
       if (!Engine || typeof Engine !== 'function') return false;
 
-      // Sculpt wind-swept Bezier hair strands onto The Wanderer using MeshyCharEngine
-      const strandBuilder = new Engine(44);
+      // Sculpt high-poly SDF breastplate/cuirass detail & wind-swept Bezier hair locks via MeshyCharEngine
+      const strandBuilder = new Engine(52);
       if (typeof strandBuilder.addTaperedStrand === 'function') {
         strandBuilder
           .addTaperedStrand({
@@ -589,10 +592,55 @@ export class ExplorerController {
             baseRadius: 0.020,
             color: 0x4b2f1c,
             roughness: 0.62,
+          })
+          .addTaperedStrand({
+            points: [[-0.08, 0.22, 0.03], [-0.12, 0.14, 0.06], [-0.13, 0.05, 0.08]],
+            baseRadius: 0.020,
+            color: 0x3b2416,
+            roughness: 0.64,
+          })
+          .addTaperedStrand({
+            points: [[0.08, 0.22, 0.03], [0.12, 0.14, 0.06], [0.13, 0.05, 0.08]],
+            baseRadius: 0.020,
+            color: 0x3b2416,
+            roughness: 0.64,
           });
         if (strandBuilder.hairAndGear && this.head) {
           this.head.add(strandBuilder.hairAndGear);
         }
+      }
+
+      if (typeof strandBuilder.addAnatomicalVolume === 'function' && typeof strandBuilder.compileBody === 'function') {
+        try {
+          const cuirassSdf = new Engine(44);
+          cuirassSdf
+            .addAnatomicalVolume({ center: [0, 0.20, -0.02], radii: [0.21, 0.14, 0.155], blend: 0.06 })
+            .addAnatomicalVolume({ center: [-0.09, 0.23, -0.08], radii: [0.10, 0.075, 0.08], blend: 0.05 })
+            .addAnatomicalVolume({ center: [0.09, 0.23, -0.08], radii: [0.10, 0.075, 0.08], blend: 0.05 });
+          const raw = cuirassSdf.compileBody({ skinColor: 0x184733, boundingSize: 0.85 });
+          raw.traverse((child) => {
+            if (child.isMesh && child.geometry && typeof child.count === 'number' && child.count > 0) {
+              const activeCount = Math.min(child.count, child.geometry.attributes.position?.count || 0);
+              if (activeCount > 0) {
+                const geo = new THREE.BufferGeometry();
+                for (const attrName of ['position', 'normal', 'uv']) {
+                  const srcAttr = child.geometry.getAttribute(attrName);
+                  if (srcAttr && srcAttr.array) {
+                    geo.setAttribute(attrName, new THREE.BufferAttribute(srcAttr.array.slice(0, activeCount * srcAttr.itemSize), srcAttr.itemSize));
+                  }
+                }
+                geo.computeBoundingBox();
+                geo.computeBoundingSphere();
+                const cuirassMesh = new THREE.Mesh(geo, this.heroTunicMat);
+                cuirassMesh.position.copy(child.position);
+                cuirassMesh.scale.copy(child.scale);
+                cuirassMesh.castShadow = true;
+                cuirassMesh.receiveShadow = true;
+                if (this.chest) this.chest.add(cuirassMesh);
+              }
+            }
+          });
+        } catch (_) {}
       }
       return true;
     } catch (_) {

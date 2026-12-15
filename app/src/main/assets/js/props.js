@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHUNK_SIZE } from './terrain.js';
-import { createSeededRng, getTerrainHeight, getTerrainNormal } from './noise.js';
+import {
+  createSeededRng,
+  getTerrainHeight,
+  getTerrainNormal,
+  getBiomeWeights,
+} from './noise.js';
 import {
   MESHY_URLS,
   loadMeshyScript,
@@ -10,6 +15,7 @@ import {
 } from './meshyAdapter.js';
 
 const MAX_INTERACTORS = 12; // Player + roaming/combat creatures
+const BIOME_PARTICLE_COUNT = 320;
 
 const FRUIT_REWARDS = {
   apple: { label: 'Crisp Apple', stamina: 28, hp: 18, buffSec: 10 },
@@ -63,6 +69,7 @@ export class WorldPropsManager {
     this.meshyNature = null;
 
     this.initSharedAssets();
+    this.initBiomeAtmosphereParticles();
     this.loadMeshyNatureEngine();
   }
 
@@ -91,11 +98,11 @@ export class WorldPropsManager {
       const Gfx = loadedGfx ? (loadedGfx.exportValue || loadedGfx.module?.MeshyGraphics) : null;
       if (Gfx && typeof Gfx.createBarkTextures === 'function') {
         try {
-          const barkTex = Gfx.createBarkTextures(512);
-          if (barkTex?.map && barkTex?.bumpMap && this.trunkMat) {
+          const barkTex = Gfx.createBarkTextures(1024);
+          if (barkTex?.map && barkTex?.bumpMap && this.trunkMat && !this.trunkMat._has4kAlbedo) {
             this.trunkMat.map = barkTex.map;
             this.trunkMat.bumpMap = barkTex.bumpMap;
-            this.trunkMat.bumpScale = 0.06;
+            this.trunkMat.bumpScale = 0.065;
             this.trunkMat.needsUpdate = true;
           }
         } catch (_) {}
@@ -129,10 +136,10 @@ export class WorldPropsManager {
             kind: 'oak',
             options: {
               position: new THREE.Vector3(0, 0, 0),
-              height: 6.4,
-              trunkRadius: 0.34,
+              height: 6.8,
+              trunkRadius: 0.36,
               leafColor: 0x356926,
-              leafHighlight: 0x9ccc65,
+              leafHighlight: 0xa4d66b,
               seed: 17,
             },
           },
@@ -140,8 +147,8 @@ export class WorldPropsManager {
             kind: 'willow',
             options: {
               position: new THREE.Vector3(0, 0, 0),
-              height: 5.8,
-              trunkRadius: 0.28,
+              height: 6.0,
+              trunkRadius: 0.30,
               leafColor: 0x3f752d,
               leafHighlight: 0xbce278,
               seed: 43,
@@ -151,11 +158,44 @@ export class WorldPropsManager {
             kind: 'pine',
             options: {
               position: new THREE.Vector3(0, 0, 0),
-              height: 9.2,
-              trunkRadius: 0.30,
+              height: 9.4,
+              trunkRadius: 0.31,
               leafColor: 0x244f27,
               leafHighlight: 0x6ea34a,
               seed: 71,
+            },
+          },
+          {
+            kind: 'acacia',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 6.2,
+              trunkRadius: 0.29,
+              leafColor: 0x526122,
+              leafHighlight: 0xb8bd46,
+              seed: 109,
+            },
+          },
+          {
+            kind: 'sakura',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 6.5,
+              trunkRadius: 0.31,
+              leafColor: 0xe277a0,
+              leafHighlight: 0xffd7e6,
+              seed: 149,
+            },
+          },
+          {
+            kind: 'maple',
+            options: {
+              position: new THREE.Vector3(0, 0, 0),
+              height: 6.6,
+              trunkRadius: 0.33,
+              leafColor: 0xa82a1a,
+              leafHighlight: 0xf08c2e,
+              seed: 193,
             },
           },
         ];
@@ -206,8 +246,8 @@ export class WorldPropsManager {
     let trunkMat = null;
     let crownMat = null;
     const instMat = new THREE.Matrix4();
-    const scaleMat = new THREE.Matrix4().makeScale(1.55, 1.55, 1.55);
-    const instCol = new THREE.Color(0x558b2f);
+    const scaleMat = new THREE.Matrix4().makeScale(1.62, 1.62, 1.62);
+    const instCol = new THREE.Color(0x66993b);
 
     obj.traverse((child) => {
       if (child.isInstancedMesh && child.geometry) {
@@ -222,7 +262,7 @@ export class WorldPropsManager {
           if (child.instanceColor) {
             child.getColorAt(i, instCol);
           } else {
-            instCol.setHex(0x66993b);
+            instCol.setHex(0xffffff);
           }
           const vCount = g.attributes.position.count;
           const colors = new Float32Array(vCount * 3);
@@ -245,7 +285,7 @@ export class WorldPropsManager {
       const name = (child.name || '').toLowerCase();
       const matColor = child.material && child.material.color ? child.material.color : null;
       const isGreenish = matColor ? matColor.g > matColor.r * 1.05 && matColor.g > matColor.b * 1.05 : false;
-      const isCrown = /(leaf|leaves|foliage|crown|canopy|needle|frond|bush)/.test(name) || isGreenish;
+      const isCrown = /(leaf|leaves|foliage|crown|canopy|needle|frond|bush|blossom)/.test(name) || isGreenish;
 
       if (isCrown) {
         if (!g.attributes.color) {
@@ -301,9 +341,9 @@ export class WorldPropsManager {
     const { trunkGeo, crownGeo, trunkMat } = this.splitMeshyObjectByMaterialRole(obj);
     if (!trunkGeo && !crownGeo) return false;
 
-    if (trunkMat && trunkMat.map && this.trunkMat) {
+    if (trunkMat && trunkMat.map && this.trunkMat && !this.trunkMat._has4kAlbedo) {
       this.trunkMat.map = trunkMat.map;
-      if (trunkMat.bumpMap) this.trunkMat.bumpMap = trunkMat.bumpMap;
+      if (trunkMat.bumpMap && !this.trunkMat._has4kNormal) this.trunkMat.bumpMap = trunkMat.bumpMap;
       this.trunkMat.needsUpdate = true;
     }
 
@@ -322,48 +362,37 @@ export class WorldPropsManager {
       if (crownGeo) this.willowCrownGeo = crownGeo;
       return true;
     }
+    if (kind === 'acacia') {
+      if (trunkGeo) {
+        trunkGeo.scale(1.15, 1.05, 1.15);
+        this.acaciaTrunkGeo = trunkGeo;
+      }
+      if (crownGeo) {
+        // Wide flat-topped savanna umbrella canopy
+        crownGeo.scale(1.62, 0.52, 1.62);
+        crownGeo.translate(0, 2.55, 0);
+        this.acaciaCrownGeo = crownGeo;
+      }
+      return true;
+    }
+    if (kind === 'sakura') {
+      if (trunkGeo) {
+        trunkGeo.scale(1.06, 1.0, 1.06);
+        this.sakuraTrunkGeo = trunkGeo;
+      }
+      if (crownGeo) {
+        crownGeo.scale(1.24, 0.88, 1.24);
+        crownGeo.translate(0, 0.55, 0);
+        this.sakuraCrownGeo = crownGeo;
+      }
+      return true;
+    }
+    if (kind === 'maple') {
+      if (trunkGeo) this.mapleTrunkGeo = trunkGeo;
+      if (crownGeo) this.mapleCrownGeo = crownGeo;
+      return true;
+    }
     return false;
-  }
-
-  applyMeshyRockAsset(obj) {
-    obj.updateMatrixWorld(true);
-    const geos = [];
-    let rockMat = null;
-    obj.traverse((c) => {
-      if (c.isMesh && c.geometry) {
-        const g = c.geometry.clone();
-        g.applyMatrix4(c.matrixWorld);
-        geos.push(g.index ? g.toNonIndexed() : g);
-        if (!rockMat && c.material) rockMat = c.material;
-      }
-    });
-    if (geos.length === 0) return false;
-    try {
-      this.rockGeo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      if (rockMat) this.rockMat = rockMat;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  applyMeshyGrassAsset(obj) {
-    obj.updateMatrixWorld(true);
-    const geos = [];
-    obj.traverse((c) => {
-      if (c.isMesh && c.geometry) {
-        const g = c.geometry.clone();
-        g.applyMatrix4(c.matrixWorld);
-        geos.push(g.index ? g.toNonIndexed() : g);
-      }
-    });
-    if (geos.length === 0) return false;
-    try {
-      this.grassGeo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   rebuildLoadedChunkNature() {
@@ -390,7 +419,6 @@ export class WorldPropsManager {
   }
 
   buildProceduralTextures() {
-    // High-detail Bark Albedo + Bump Texture
     this.barkMap = createCanvasTex(256, (ctx, s) => {
       ctx.fillStyle = '#473020';
       ctx.fillRect(0, 0, s, s);
@@ -400,7 +428,6 @@ export class WorldPropsManager {
         ctx.fillStyle = i % 3 === 0 ? 'rgba(24, 15, 10, 0.55)' : 'rgba(98, 72, 48, 0.35)';
         ctx.fillRect(x, 0, w, s);
       }
-      // Subtle moss streaks
       for (let i = 0; i < 36; i++) {
         const x = Math.random() * s;
         const y = s * 0.45 + Math.random() * s * 0.55;
@@ -411,12 +438,11 @@ export class WorldPropsManager {
       }
     }, 2, 3, true);
 
-    // Organic Foliage Sprig Alpha-Tested Texture (pine needles & broadleaf clusters)
+    // Organic Foliage Sprig Alpha-Tested Texture
     this.foliageSprigTex = createCanvasTex(256, (ctx, s) => {
       ctx.clearRect(0, 0, s, s);
       const cx = s * 0.5;
       const cy = s * 0.52;
-      // Central woody twig
       ctx.strokeStyle = '#3d2a1b';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -424,20 +450,45 @@ export class WorldPropsManager {
       ctx.lineTo(cx, s * 0.18);
       ctx.stroke();
 
-      // Rich layered organic leaf cluster discs & needle sprigs
       for (let i = 0; i < 64; i++) {
         const ang = (i / 64) * Math.PI * 2 + (i % 5) * 0.3;
         const rad = Math.pow((i * 19 % 100) / 100, 0.55) * (s * 0.39);
         const lx = cx + Math.cos(ang) * rad;
         const ly = cy + Math.sin(ang) * rad * 0.92;
         const r = 13 + (i % 7) * 2.5;
-        const shade = 0.72 + ((i * 23) % 100) / 220;
-        const gCol = Math.min(255, Math.round(135 * shade));
-        const rCol = Math.min(255, Math.round(68 * shade));
-        const bCol = Math.min(255, Math.round(44 * shade));
+        const shade = 0.78 + ((i * 23) % 100) / 260;
+        const gCol = Math.min(255, Math.round(150 * shade));
+        const rCol = Math.min(255, Math.round(95 * shade));
+        const bCol = Math.min(255, Math.round(70 * shade));
         ctx.fillStyle = `rgb(${rCol}, ${gCol}, ${bCol})`;
         ctx.beginPath();
         ctx.ellipse(lx, ly, r, r * 0.72, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 1, 1, true);
+
+    // Delicate 5-Petal Cherry Blossom Sprig Alpha-Tested Texture
+    this.sakuraSprigTex = createCanvasTex(256, (ctx, s) => {
+      ctx.clearRect(0, 0, s, s);
+      const cx = s * 0.5;
+      const cy = s * 0.52;
+      ctx.strokeStyle = '#3e2729';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, s * 0.94);
+      ctx.lineTo(cx, s * 0.20);
+      ctx.stroke();
+
+      for (let i = 0; i < 58; i++) {
+        const ang = (i / 58) * Math.PI * 2 + (i % 5) * 0.35;
+        const rad = Math.pow((i * 29 % 100) / 100, 0.55) * (s * 0.39);
+        const lx = cx + Math.cos(ang) * rad;
+        const ly = cy + Math.sin(ang) * rad * 0.92;
+        const r = 13 + (i % 6) * 2.5;
+        const tint = (i % 3 === 0) ? 'rgb(255, 224, 236)' : (i % 2 === 0) ? 'rgb(250, 178, 206)' : 'rgb(235, 134, 174)';
+        ctx.fillStyle = tint;
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, r, r * 0.78, ang, 0, Math.PI * 2);
         ctx.fill();
       }
     }, 1, 1, true);
@@ -456,17 +507,23 @@ export class WorldPropsManager {
         ctx.fill();
       }
     }, 2, 2, true);
+
+    // Soft radial sprite for drifting petals, snow, pollen
+    this.particleSpriteTex = createCanvasTex(64, (ctx, s) => {
+      const c = s * 0.5;
+      const g = ctx.createRadialGradient(c, c, 2, c, c, c);
+      g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.72)');
+      g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, s, s);
+    }, 1, 1, true);
   }
 
-  /**
-   * Builds multi-angled organic foliage card boughs so trees look lush, crisp,
-   * and feathery up close instead of simple geometric cones or spheres.
-   */
   buildOrganicCanopyCards(cardSpecs, topColor, bottomColor) {
     const geos = [];
     for (const spec of cardSpecs) {
       const p = new THREE.PlaneGeometry(spec.w, spec.h, 2, 2);
-      // Slight organic cup curvature on each bough card
       const pos = p.attributes.position;
       const colors = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
@@ -498,16 +555,21 @@ export class WorldPropsManager {
     dummy4k.wrapS = THREE.RepeatWrapping;
     dummy4k.wrapT = THREE.RepeatWrapping;
     dummy4k.needsUpdate = true;
+
     this.leaf4kUniforms = {
       uLeaf4kMap: { value: dummy4k },
       uHasLeaf4k: { value: 0.0 },
+    };
+    this.sakura4kUniforms = {
+      uSakura4kMap: { value: dummy4k },
+      uHasSakura4k: { value: 0.0 },
     };
     this.grass4kUniforms = {
       uGrass4kMap: { value: dummy4k },
       uHasGrass4k: { value: 0.0 },
     };
 
-    // 1. Textured Bark Material
+    // 1. Bark PBR Materials (Oak/Pine/Willow, Acacia Savanna, Sakura Cherry)
     this.trunkMat = new THREE.MeshStandardMaterial({
       map: this.barkMap,
       bumpMap: this.barkMap,
@@ -516,29 +578,49 @@ export class WorldPropsManager {
       roughness: 0.92,
       metalness: 0.02,
     });
+    this.acaciaTrunkMat = new THREE.MeshStandardMaterial({
+      map: this.barkMap,
+      bumpMap: this.barkMap,
+      bumpScale: 0.09,
+      color: 0xbda68b,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+    this.sakuraTrunkMat = new THREE.MeshStandardMaterial({
+      map: this.barkMap,
+      bumpMap: this.barkMap,
+      bumpScale: 0.06,
+      color: 0x7a595c,
+      roughness: 0.80,
+      metalness: 0.04,
+    });
 
     // Organic alpha-tested wind-swaying Foliage Canopy Material
-    const makeFoliageMat = (tintHex, key) => {
+    const makeFoliageMat = (tintHex, key, useSakuraUniform = false) => {
       const mat = new THREE.MeshStandardMaterial({
-        map: this.foliageSprigTex,
+        map: useSakuraUniform ? this.sakuraSprigTex : this.foliageSprigTex,
         alphaTest: 0.34,
         color: tintHex,
         vertexColors: true,
-        roughness: 0.78,
+        roughness: 0.74,
         metalness: 0.02,
         side: THREE.DoubleSide,
       });
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = this.grassTimeUniform;
-        shader.uniforms.uLeaf4kMap = this.leaf4kUniforms.uLeaf4kMap;
-        shader.uniforms.uHasLeaf4k = this.leaf4kUniforms.uHasLeaf4k;
+        shader.uniforms.uLeaf4kMap = useSakuraUniform
+          ? this.sakura4kUniforms.uSakura4kMap
+          : this.leaf4kUniforms.uLeaf4kMap;
+        shader.uniforms.uHasLeaf4k = useSakuraUniform
+          ? this.sakura4kUniforms.uHasSakura4k
+          : this.leaf4kUniforms.uHasLeaf4k;
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vLeaf4kUv;')
           .replace(
             '#include <begin_vertex>',
             `#include <begin_vertex>
             vLeaf4kUv = uv;
-            float hFrac = clamp((position.y - 2.2) / 7.5, 0.0, 1.0);
+            float hFrac = clamp((position.y - 2.0) / 7.5, 0.0, 1.0);
             float breeze = sin(uTime * 1.45 + position.x * 0.7 + position.z * 0.6);
             transformed.x += breeze * 0.14 * hFrac;
             transformed.z += cos(uTime * 1.2 + position.x * 0.5) * 0.10 * hFrac;`
@@ -556,7 +638,7 @@ export class WorldPropsManager {
             `#include <map_fragment>
             if (uHasLeaf4k > 0.5) {
               vec3 leafTex = texture2D(uLeaf4kMap, vLeaf4kUv * 2.0).rgb;
-              diffuseColor.rgb *= mix(vec3(1.0), leafTex * 1.35, 0.55);
+              diffuseColor.rgb *= mix(vec3(1.0), leafTex * 1.32, 0.62);
             }`
           );
       };
@@ -564,16 +646,16 @@ export class WorldPropsManager {
       return mat;
     };
 
-    // 1. Multi-Tiered Realistic Pine Tree (Flared Root Trunk + 20 Intersecting Pine Bough Cards)
-    const pineTrunkMain = new THREE.CylinderGeometry(0.14, 0.48, 8.8, 8);
+    // Tree 1: Pine + Tundra Snow Pine
+    const pineTrunkMain = new THREE.CylinderGeometry(0.14, 0.48, 8.8, 10);
     pineTrunkMain.translate(0, 4.3, 0);
-    const pineRootFlare = new THREE.CylinderGeometry(0.36, 0.62, 1.1, 8);
+    const pineRootFlare = new THREE.CylinderGeometry(0.36, 0.64, 1.1, 10);
     pineRootFlare.translate(0, 0.5, 0);
     this.pineTrunkGeo = mergeGeometries([pineTrunkMain, pineRootFlare], false);
 
     const pineCards = [];
     const tiers = [
-      { y: 3.4, r: 1.35, w: 3.3, h: 2.3, n: 5, tilt: 0.78 },
+      { y: 3.4, r: 1.35, w: 3.3, h: 2.3, n: 6, tilt: 0.78 },
       { y: 5.1, r: 1.05, w: 2.8, h: 2.1, n: 5, tilt: 0.74 },
       { y: 6.7, r: 0.75, w: 2.3, h: 1.9, n: 4, tilt: 0.68 },
       { y: 8.2, r: 0.42, w: 1.7, h: 1.6, n: 4, tilt: 0.55 },
@@ -598,18 +680,19 @@ export class WorldPropsManager {
       new THREE.Color(0x8cd173),
       new THREE.Color(0x28542a)
     );
-    this.pineCrownMat = makeFoliageMat(0x88bf7c, 'elderwild-pine-boughs-v2');
+    this.pineCrownMat = makeFoliageMat(0x88bf7c, 'elderwild-pine-boughs-v3', false);
+    this.snowPineCrownMat = makeFoliageMat(0xd4ebef, 'elderwild-snowpine-boughs-v3', false);
 
-    // 2. Ancient Gnarled Oak (Flared Trunk + 4 Branches + Lush Crossed Leaf Canopy Cards)
-    const oakMain = new THREE.CylinderGeometry(0.28, 0.66, 4.4, 9);
+    // Tree 2: Ancient Gnarled Oak
+    const oakMain = new THREE.CylinderGeometry(0.28, 0.66, 4.4, 12);
     oakMain.translate(0, 2.1, 0);
-    const oakB1 = new THREE.CylinderGeometry(0.11, 0.24, 2.6, 7);
+    const oakB1 = new THREE.CylinderGeometry(0.11, 0.24, 2.6, 8);
     oakB1.rotateZ(0.62);
     oakB1.translate(-0.85, 3.85, 0.18);
-    const oakB2 = new THREE.CylinderGeometry(0.11, 0.23, 2.5, 7);
+    const oakB2 = new THREE.CylinderGeometry(0.11, 0.23, 2.5, 8);
     oakB2.rotateZ(-0.56);
     oakB2.translate(0.82, 3.75, -0.22);
-    const oakB3 = new THREE.CylinderGeometry(0.10, 0.20, 2.2, 6);
+    const oakB3 = new THREE.CylinderGeometry(0.10, 0.20, 2.2, 8);
     oakB3.rotateX(0.55);
     oakB3.translate(0.1, 3.9, 0.72);
     this.oakTrunkGeo = mergeGeometries([oakMain, oakB1, oakB2, oakB3], false);
@@ -632,13 +715,13 @@ export class WorldPropsManager {
       new THREE.Color(0xb8dc6e),
       new THREE.Color(0x3a6e2c)
     );
-    this.oakCrownMat = makeFoliageMat(0x9bc76e, 'elderwild-oak-canopy-v2');
+    this.oakCrownMat = makeFoliageMat(0x9bc76e, 'elderwild-oak-canopy-v3', false);
 
-    // 3. Shoreline Weeping Willow (Leaning Trunk + Arching Crown + Hanging Vine Curtains)
-    const willowTrunk = new THREE.CylinderGeometry(0.22, 0.54, 4.2, 8);
+    // Tree 3: Shoreline Weeping Willow
+    const willowTrunk = new THREE.CylinderGeometry(0.22, 0.54, 4.2, 10);
     willowTrunk.rotateZ(0.14);
     willowTrunk.translate(0.15, 2.0, 0);
-    const willowBranch = new THREE.CylinderGeometry(0.11, 0.2, 2.2, 6);
+    const willowBranch = new THREE.CylinderGeometry(0.11, 0.2, 2.2, 8);
     willowBranch.rotateZ(-0.48);
     willowBranch.translate(0.85, 3.85, 0.2);
     this.willowTrunkGeo = mergeGeometries([willowTrunk, willowBranch], false);
@@ -665,40 +748,136 @@ export class WorldPropsManager {
       new THREE.Color(0xbce278),
       new THREE.Color(0x477d34)
     );
-    this.willowCrownMat = makeFoliageMat(0x9fd174, 'elderwild-willow-v2');
+    this.willowCrownMat = makeFoliageMat(0x9fd174, 'elderwild-willow-v3', false);
 
-    // 4. Craggy Mossy Granite Boulders
-    this.rockGeo = new THREE.IcosahedronGeometry(1.45, 2);
+    // Tree 4: Savanna Flat-Topped Umbrella Acacia
+    const acaciaMain = new THREE.CylinderGeometry(0.18, 0.45, 5.2, 10);
+    acaciaMain.translate(0, 2.5, 0);
+    const acB1 = new THREE.CylinderGeometry(0.08, 0.17, 2.9, 8);
+    acB1.rotateZ(0.82);
+    acB1.translate(-1.1, 4.9, 0.2);
+    const acB2 = new THREE.CylinderGeometry(0.08, 0.17, 2.9, 8);
+    acB2.rotateZ(-0.80);
+    acB2.translate(1.1, 4.9, -0.2);
+    this.acaciaTrunkGeo = mergeGeometries([acaciaMain, acB1, acB2], false);
+
+    const acaciaCards = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const r = i === 0 ? 0 : 2.15;
+      acaciaCards.push({
+        x: Math.cos(a) * r,
+        y: 5.8 + (i % 2) * 0.22,
+        z: Math.sin(a) * r,
+        w: 4.1,
+        h: 3.6,
+        rx: Math.PI * 0.48,
+        ry: a,
+      });
+      acaciaCards.push({
+        x: Math.cos(a) * r,
+        y: 5.7,
+        z: Math.sin(a) * r,
+        w: 3.2,
+        h: 1.4,
+        rx: 0.15,
+        ry: a + 0.5,
+      });
+    }
+    this.acaciaCrownGeo = this.buildOrganicCanopyCards(
+      acaciaCards,
+      new THREE.Color(0xb8c448),
+      new THREE.Color(0x4f5c1e)
+    );
+    this.acaciaCrownMat = makeFoliageMat(0xadb84e, 'elderwild-acacia-v3', false);
+
+    // Tree 5: Sakura Cherry Blossom Tree
+    this.sakuraTrunkGeo = this.oakTrunkGeo.clone();
+    this.sakuraCrownGeo = this.buildOrganicCanopyCards(
+      oakCards,
+      new THREE.Color(0xffe0eb),
+      new THREE.Color(0xe4749d)
+    );
+    this.sakuraCrownMat = makeFoliageMat(0xffd2e2, 'elderwild-sakura-v3', true);
+
+    // Tree 6: Autumn Crimson Maple
+    this.mapleTrunkGeo = this.oakTrunkGeo.clone();
+    this.mapleCrownGeo = this.buildOrganicCanopyCards(
+      oakCards,
+      new THREE.Color(0xff9c38),
+      new THREE.Color(0x9e2116)
+    );
+    this.mapleCrownMat = makeFoliageMat(0xf06d3c, 'elderwild-maple-v3', false);
+
+    // 4. High-Poly Stratified Boulders (Icosahedron sub=4 -> 2,562 verts sculpted granite/sandstone/ice)
+    this.rockGeo = new THREE.IcosahedronGeometry(1.5, 4);
     const rPos = this.rockGeo.attributes.position;
     const rColors = new Float32Array(rPos.count * 3);
     for (let i = 0; i < rPos.count; i++) {
       const vx = rPos.getX(i);
       const vy = rPos.getY(i);
       const vz = rPos.getZ(i);
-      const strata = 0.82 + 0.22 * Math.sin(vx * 3.1 + vy * 2.4 + vz * 1.9) + 0.1 * Math.cos(vz * 5.2 - vx * 4.1);
+      const strata =
+        0.82 +
+        0.18 * Math.sin(vx * 3.1 + vy * 2.4 + vz * 1.9) +
+        0.09 * Math.cos(vz * 5.2 - vx * 4.1) +
+        0.04 * Math.sin(vy * 8.5 + vx * 6.0);
       const nx = vx * strata;
       const ny = vy * strata * 0.72;
       const nz = vz * strata;
       rPos.setXYZ(i, nx, ny, nz);
 
       const mossAmt = THREE.MathUtils.smoothstep(ny, 0.1, 0.72);
-      rColors[i * 3] = THREE.MathUtils.lerp(0.46, 0.24, mossAmt);
-      rColors[i * 3 + 1] = THREE.MathUtils.lerp(0.44, 0.48, mossAmt);
-      rColors[i * 3 + 2] = THREE.MathUtils.lerp(0.41, 0.20, mossAmt);
+      rColors[i * 3] = THREE.MathUtils.lerp(0.50, 0.30, mossAmt);
+      rColors[i * 3 + 1] = THREE.MathUtils.lerp(0.48, 0.52, mossAmt);
+      rColors[i * 3 + 2] = THREE.MathUtils.lerp(0.44, 0.25, mossAmt);
     }
     this.rockGeo.setAttribute('color', new THREE.BufferAttribute(rColors, 3));
     this.rockGeo.computeVertexNormals();
     this.rockMat = new THREE.MeshStandardMaterial({
       map: this.rockTex,
       bumpMap: this.rockTex,
-      bumpScale: 0.12,
+      bumpScale: 0.14,
       vertexColors: true,
       roughness: 0.84,
       metalness: 0.04,
       envMapIntensity: 0.95,
     });
 
-    // 5. High-Density Curved 4-Blade Tapered Grass Tuft Geometry
+    // Savanna Sandstone Boulders & Mesas Outcrops
+    this.sandstoneRockMat = new THREE.MeshStandardMaterial({
+      map: this.rockTex,
+      bumpMap: this.rockTex,
+      bumpScale: 0.16,
+      color: 0xd98b54,
+      roughness: 0.86,
+      metalness: 0.02,
+      envMapIntensity: 0.9,
+    });
+
+    // Tundra Glacial Ice Crystal Spires
+    const c1 = new THREE.ConeGeometry(0.85, 3.2, 6);
+    c1.translate(0, 1.4, 0);
+    const c2 = new THREE.ConeGeometry(0.55, 2.2, 6);
+    c2.rotateZ(0.45);
+    c2.translate(-0.55, 0.9, 0.3);
+    const c3 = new THREE.ConeGeometry(0.48, 2.0, 6);
+    c3.rotateZ(-0.42);
+    c3.rotateX(0.3);
+    c3.translate(0.5, 0.85, -0.25);
+    this.iceCrystalGeo = mergeGeometries([c1, c2, c3], false);
+    this.iceCrystalMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbdeeff,
+      emissive: 0x164c6b,
+      emissiveIntensity: 0.28,
+      roughness: 0.16,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.65,
+    });
+
+    // 5. High-Density Curved 6-Blade Tapered Grass Tuft Geometry (3 vertical segments/blade)
     this.grassGeo = this.createGrassTuftGeometry();
     this.grassMat = this.createInteractiveWindMaterial(0xffffff, 0.72, false);
 
@@ -722,7 +901,7 @@ export class WorldPropsManager {
       roughness: 0.2,
       metalness: 0.1,
     });
-    this.shardGeo = new THREE.OctahedronGeometry(0.62, 0);
+    this.shardGeo = new THREE.OctahedronGeometry(0.62, 1);
     this.shardMat = new THREE.MeshStandardMaterial({
       color: 0xffd56b,
       emissive: 0xff9d2e,
@@ -730,7 +909,7 @@ export class WorldPropsManager {
       roughness: 0.12,
       metalness: 0.45,
     });
-    this.shardRingGeo = new THREE.TorusGeometry(0.95, 0.045, 8, 28);
+    this.shardRingGeo = new THREE.TorusGeometry(0.95, 0.045, 10, 32);
     this.shardRingMat = new THREE.MeshStandardMaterial({
       color: 0xffe49e,
       emissive: 0xffb84d,
@@ -740,7 +919,7 @@ export class WorldPropsManager {
     });
 
     // 8. Harvestable Apple Trees, Sunberry Bushes & Luminescent Moon-Mushrooms
-    const appTrunk = new THREE.CylinderGeometry(0.18, 0.42, 3.2, 8);
+    const appTrunk = new THREE.CylinderGeometry(0.18, 0.42, 3.2, 10);
     appTrunk.translate(0, 1.5, 0);
     this.appleTreeTrunkGeo = appTrunk;
     this.appleTreeCrownGeo = this.buildOrganicCanopyCards(
@@ -752,9 +931,9 @@ export class WorldPropsManager {
       new THREE.Color(0x9bd162),
       new THREE.Color(0x2e6425)
     );
-    this.appleTreeCrownMat = makeFoliageMat(0x88bf68, 'elderwild-apple-canopy-v2');
+    this.appleTreeCrownMat = makeFoliageMat(0x88bf68, 'elderwild-apple-canopy-v3', false);
 
-    this.appleGeo = new THREE.SphereGeometry(0.20, 10, 8);
+    this.appleGeo = new THREE.SphereGeometry(0.20, 12, 10);
     this.appleGeo.scale(1.0, 0.92, 1.0);
     this.appleMat = new THREE.MeshStandardMaterial({
       color: 0xe33b2d,
@@ -773,9 +952,9 @@ export class WorldPropsManager {
       new THREE.Color(0x82bd5a),
       new THREE.Color(0x235224)
     );
-    this.bushMat = makeFoliageMat(0x7fb568, 'elderwild-bush-v2');
+    this.bushMat = makeFoliageMat(0x7fb568, 'elderwild-bush-v3', false);
 
-    this.sunberryGeo = new THREE.SphereGeometry(0.14, 8, 8);
+    this.sunberryGeo = new THREE.SphereGeometry(0.14, 10, 8);
     this.sunberryMat = new THREE.MeshStandardMaterial({
       color: 0xffd24c,
       emissive: 0xff9918,
@@ -784,13 +963,13 @@ export class WorldPropsManager {
       metalness: 0.1,
     });
 
-    this.shroomStemGeo = new THREE.CylinderGeometry(0.055, 0.085, 0.45, 7);
+    this.shroomStemGeo = new THREE.CylinderGeometry(0.055, 0.085, 0.45, 8);
     this.shroomStemGeo.translate(0, 0.22, 0);
     this.shroomStemMat = new THREE.MeshStandardMaterial({
       color: 0xd9e8e4,
       roughness: 0.7,
     });
-    this.shroomCapGeo = new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    this.shroomCapGeo = new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58);
     this.shroomCapGeo.scale(1.25, 0.72, 1.25);
     this.shroomCapMat = new THREE.MeshStandardMaterial({
       color: 0x80ffec,
@@ -801,53 +980,109 @@ export class WorldPropsManager {
     });
   }
 
+  initBiomeAtmosphereParticles() {
+    const positions = new Float32Array(BIOME_PARTICLE_COUNT * 3);
+    const colors = new Float32Array(BIOME_PARTICLE_COUNT * 3);
+    this.biomeParticleSeeds = new Array(BIOME_PARTICLE_COUNT);
+
+    for (let i = 0; i < BIOME_PARTICLE_COUNT; i++) {
+      const px = (Math.random() - 0.5) * 76;
+      const py = 0.5 + Math.random() * 17;
+      const pz = (Math.random() - 0.5) * 76;
+      positions[i * 3] = px;
+      positions[i * 3 + 1] = py;
+      positions[i * 3 + 2] = pz;
+      colors[i * 3] = 1.0;
+      colors[i * 3 + 1] = 0.92;
+      colors[i * 3 + 2] = 0.72;
+      this.biomeParticleSeeds[i] = {
+        ox: px,
+        oy: py,
+        oz: pz,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.75 + Math.random() * 0.65,
+      };
+    }
+
+    this.biomeParticleGeo = new THREE.BufferGeometry();
+    this.biomeParticleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.biomeParticleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.biomeParticleMat = new THREE.PointsMaterial({
+      map: this.particleSpriteTex,
+      size: 0.42,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.biomeParticles = new THREE.Points(this.biomeParticleGeo, this.biomeParticleMat);
+    this.biomeParticles.frustumCulled = false;
+    this.scene.add(this.biomeParticles);
+    this.lastBiomeParticleDominant = '';
+  }
+
   createGrassTuftGeometry() {
     const blades = [];
-    const angles = [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75];
-    for (let b = 0; b < 4; b++) {
-      const a = angles[b];
+    const bladeCount = 6;
+    for (let b = 0; b < bladeCount; b++) {
+      const a = (b / bladeCount) * Math.PI;
       const dx = Math.cos(a);
       const dz = Math.sin(a);
-      const offsetX = ((b % 2) - 0.5) * 0.14;
-      const offsetZ = (b < 2 ? -0.08 : 0.08);
-      const h = 0.84 + (b % 3) * 0.12;
-      const w = 0.068;
+      const offsetX = Math.cos(a * 2.1 + b) * 0.11;
+      const offsetZ = Math.sin(a * 2.1 + b) * 0.11;
+      const h = 0.78 + (b % 3) * 0.14;
+      const w = 0.056;
 
+      // 3 vertical segments per blade for smooth organic arch
       const positions = new Float32Array([
         offsetX - dx * w, 0.0, offsetZ - dz * w,
         offsetX + dx * w, 0.0, offsetZ + dz * w,
-        offsetX - dx * (w * 0.65) + dz * 0.05, h * 0.48, offsetZ - dz * (w * 0.65) - dx * 0.05,
-        offsetX + dx * (w * 0.65) + dz * 0.05, h * 0.48, offsetZ + dz * (w * 0.65) - dx * 0.05,
-        offsetX + dz * 0.15, h, offsetZ - dx * 0.15,
+
+        offsetX - dx * (w * 0.78) + dz * 0.03, h * 0.34, offsetZ - dz * (w * 0.78) - dx * 0.03,
+        offsetX + dx * (w * 0.78) + dz * 0.03, h * 0.34, offsetZ + dz * (w * 0.78) - dx * 0.03,
+
+        offsetX - dx * (w * 0.45) + dz * 0.09, h * 0.68, offsetZ - dz * (w * 0.45) - dx * 0.09,
+        offsetX + dx * (w * 0.45) + dz * 0.09, h * 0.68, offsetZ + dz * (w * 0.45) - dx * 0.09,
+
+        offsetX + dz * 0.18, h, offsetZ - dx * 0.18,
       ]);
       const normals = new Float32Array([
         0, 0.9, 0.4,
         0, 0.9, 0.4,
         0, 0.92, 0.35,
         0, 0.92, 0.35,
+        0, 0.96, 0.25,
+        0, 0.96, 0.25,
         0, 1.0, 0.0,
       ]);
+      // Neutral luminance gradient so biome instanceColor controls hue cleanly
       const colors = new Float32Array([
-        0.09, 0.23, 0.08,
-        0.09, 0.23, 0.08,
-        0.24, 0.48, 0.15,
-        0.24, 0.48, 0.15,
-        0.52, 0.70, 0.24,
+        0.34, 0.38, 0.30,
+        0.34, 0.38, 0.30,
+        0.65, 0.70, 0.60,
+        0.65, 0.70, 0.60,
+        0.88, 0.92, 0.84,
+        0.88, 0.92, 0.84,
+        1.0, 1.0, 0.98,
       ]);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
       g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+      g.setIndex([
+        0, 1, 2, 1, 3, 2,
+        2, 3, 4, 3, 5, 4,
+        4, 5, 6,
+      ]);
       blades.push(g);
     }
     return mergeGeometries(blades, false);
   }
 
   createWildflowerGeometry() {
-    const stem = new THREE.CylinderGeometry(0.016, 0.024, 0.56, 4);
+    const stem = new THREE.CylinderGeometry(0.016, 0.024, 0.56, 5);
     stem.translate(0, 0.28, 0);
-    const blossom = new THREE.CylinderGeometry(0.13, 0.04, 0.07, 6);
+    const blossom = new THREE.CylinderGeometry(0.14, 0.04, 0.08, 7);
     blossom.translate(0, 0.58, 0);
     return mergeGeometries([stem, blossom], false);
   }
@@ -930,13 +1165,14 @@ export class WorldPropsManager {
             `#include <color_fragment>
             if (uHasGrass4k > 0.5) {
               vec3 g4k = texture2D(uGrass4kMap, vGrass4kUv).rgb;
-              diffuseColor.rgb *= mix(vec3(1.0), g4k * 1.45, 0.52);
+              float lum = dot(g4k, vec3(0.299, 0.587, 0.114));
+              diffuseColor.rgb *= mix(0.82, 1.38, lum);
             }`
           );
       }
     };
 
-    mat.customProgramCacheKey = () => (isFlower ? 'elderwild-flower-wind-v3' : 'elderwild-grass-wind-4k-v4');
+    mat.customProgramCacheKey = () => (isFlower ? 'elderwild-flower-wind-v4' : 'elderwild-grass-wind-4k-v5');
     return mat;
   }
 
@@ -944,23 +1180,37 @@ export class WorldPropsManager {
     if (!tex) return;
     if (key === 'barkAlbedo' && this.trunkMat) {
       this.trunkMat.map = tex;
+      this.trunkMat._has4kAlbedo = true;
       this.trunkMat.needsUpdate = true;
-    } else if (key === 'barkNormal' && this.trunkMat) {
-      this.trunkMat.normalMap = tex;
-      this.trunkMat.normalScale = new THREE.Vector2(0.85, 0.85);
-      this.trunkMat.bumpMap = null;
-      this.trunkMat.needsUpdate = true;
+    } else if (key === 'barkNormal') {
+      for (const bm of [this.trunkMat, this.acaciaTrunkMat, this.sakuraTrunkMat]) {
+        if (!bm) continue;
+        bm.normalMap = tex;
+        bm.normalScale = new THREE.Vector2(0.85, 0.85);
+        bm.bumpMap = null;
+        bm._has4kNormal = true;
+        bm.needsUpdate = true;
+      }
     } else if (key === 'barkRoughness' && this.trunkMat) {
       this.trunkMat.roughnessMap = tex;
       this.trunkMat.needsUpdate = true;
+    } else if (key === 'acaciaBarkAlbedo' && this.acaciaTrunkMat) {
+      this.acaciaTrunkMat.map = tex;
+      this.acaciaTrunkMat.needsUpdate = true;
+    } else if (key === 'sakuraBarkAlbedo' && this.sakuraTrunkMat) {
+      this.sakuraTrunkMat.map = tex;
+      this.sakuraTrunkMat.needsUpdate = true;
     } else if (key === 'leafAlbedo' && this.leaf4kUniforms) {
       this.leaf4kUniforms.uLeaf4kMap.value = tex;
       this.leaf4kUniforms.uHasLeaf4k.value = 1.0;
     } else if (key === 'leafNormal') {
       const foliageMats = [
         this.pineCrownMat,
+        this.snowPineCrownMat,
         this.oakCrownMat,
         this.willowCrownMat,
+        this.acaciaCrownMat,
+        this.mapleCrownMat,
         this.appleTreeCrownMat,
         this.bushMat,
       ];
@@ -970,30 +1220,32 @@ export class WorldPropsManager {
         fm.normalScale = new THREE.Vector2(0.55, 0.55);
         fm.needsUpdate = true;
       }
+    } else if (key === 'sakuraBlossomAlbedo' && this.sakura4kUniforms) {
+      this.sakura4kUniforms.uSakura4kMap.value = tex;
+      this.sakura4kUniforms.uHasSakura4k.value = 1.0;
+    } else if (key === 'sakuraBlossomNormal' && this.sakuraCrownMat) {
+      this.sakuraCrownMat.normalMap = tex;
+      this.sakuraCrownMat.normalScale = new THREE.Vector2(0.55, 0.55);
+      this.sakuraCrownMat.needsUpdate = true;
+    } else if (key === 'iceCrystalAlbedo' && this.iceCrystalMat) {
+      this.iceCrystalMat.map = tex;
+      this.iceCrystalMat.needsUpdate = true;
     } else if (key === 'grassAlbedo' && this.grass4kUniforms) {
       this.grass4kUniforms.uGrass4kMap.value = tex;
       this.grass4kUniforms.uHasGrass4k.value = 1.0;
     } else if (key === 'rockAlbedo') {
-      if (this.rockMat) {
-        this.rockMat.map = tex;
-        this.rockMat.needsUpdate = true;
-      }
-      if (this.monolithMat) {
-        this.monolithMat.map = tex;
-        this.monolithMat.needsUpdate = true;
+      for (const rm of [this.rockMat, this.monolithMat, this.sandstoneRockMat]) {
+        if (!rm) continue;
+        rm.map = tex;
+        rm.needsUpdate = true;
       }
     } else if (key === 'rockNormal') {
-      if (this.rockMat) {
-        this.rockMat.normalMap = tex;
-        this.rockMat.normalScale = new THREE.Vector2(0.9, 0.9);
-        this.rockMat.bumpMap = null;
-        this.rockMat.needsUpdate = true;
-      }
-      if (this.monolithMat) {
-        this.monolithMat.normalMap = tex;
-        this.monolithMat.normalScale = new THREE.Vector2(0.75, 0.75);
-        this.monolithMat.bumpMap = null;
-        this.monolithMat.needsUpdate = true;
+      for (const rm of [this.rockMat, this.monolithMat, this.sandstoneRockMat]) {
+        if (!rm) continue;
+        rm.normalMap = tex;
+        rm.normalScale = new THREE.Vector2(0.9, 0.9);
+        rm.bumpMap = null;
+        rm.needsUpdate = true;
       }
     }
   }
@@ -1261,64 +1513,114 @@ export class WorldPropsManager {
     const quat = new THREE.Quaternion();
 
     const pineTransforms = [];
+    const snowPineTransforms = [];
     const oakTransforms = [];
     const willowTransforms = [];
-    const rockTransforms = [];
+    const acaciaTransforms = [];
+    const sakuraTransforms = [];
+    const mapleTransforms = [];
 
-    for (let i = 0; i < 52; i++) {
+    const graniteRockTransforms = [];
+    const sandstoneRockTransforms = [];
+    const iceCrystalTransforms = [];
+
+    for (let i = 0; i < 56; i++) {
       const wx = originX + rng() * CHUNK_SIZE;
       const wz = originZ + rng() * CHUNK_SIZE;
       if (Math.hypot(wx, wz) < 11) continue;
 
       const h = getTerrainHeight(wx, wz);
-      if (h < 0.18 || h > 62) continue;
+      if (h < 0.18 || h > 64) continue;
       const n = getTerrainNormal(wx, wz);
       if (n.y < 0.78) continue;
 
       const rotY = rng() * Math.PI * 2;
+      const bw = getBiomeWeights(wx, wz);
 
-      if (h < 2.75 && n.y > 0.84 && rng() < 0.65) {
+      // Shoreline Willows (except in deep Tundra)
+      if (h < 2.75 && n.y > 0.84 && bw.tundra < 0.5 && rng() < 0.62) {
         const scale = 0.85 + rng() * 0.55;
         willowTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
         colliders.push({ x: wx, z: wz, radius: 0.62 * scale });
         continue;
       }
 
-      if (h < 2.0) continue;
+      if (h < 1.9) continue;
 
-      const scale = 0.8 + rng() * 0.82;
-      const isOak = h < 26 && rng() < 0.35;
-      if (isOak) {
-        oakTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
-        colliders.push({ x: wx, z: wz, radius: 0.68 * scale });
-      } else {
-        pineTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+      const scale = 0.8 + rng() * 0.84;
+
+      if (bw.dominant === 'savanna') {
+        // Sparse sweeping Savanna Acacias
+        if (rng() > 0.44) continue;
+        acaciaTransforms.push({ x: wx, y: h - 0.22, z: wz, scale: scale * 1.08, rotY, nx: n.x, ny: n.y, nz: n.z });
+        colliders.push({ x: wx, z: wz, radius: 0.62 * scale });
+      } else if (bw.dominant === 'sakura') {
+        if (rng() < 0.78) {
+          sakuraTransforms.push({ x: wx, y: h - 0.22, z: wz, scale: scale * 1.05, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.65 * scale });
+        } else {
+          pineTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.55 * scale });
+        }
+      } else if (bw.dominant === 'tundra') {
+        if (rng() > 0.68) continue;
+        snowPineTransforms.push({ x: wx, y: h - 0.25, z: wz, scale: scale * 0.95, rotY, nx: n.x, ny: n.y, nz: n.z });
         colliders.push({ x: wx, z: wz, radius: 0.55 * scale });
+      } else if (bw.dominant === 'autumn') {
+        if (rng() < 0.72) {
+          mapleTransforms.push({ x: wx, y: h - 0.24, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.68 * scale });
+        } else {
+          pineTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.55 * scale });
+        }
+      } else {
+        // Central Forest / Meadows
+        const isOak = h < 26 && rng() < 0.36;
+        if (isOak) {
+          oakTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.68 * scale });
+        } else {
+          pineTransforms.push({ x: wx, y: h - 0.25, z: wz, scale, rotY, nx: n.x, ny: n.y, nz: n.z });
+          colliders.push({ x: wx, z: wz, radius: 0.55 * scale });
+        }
       }
     }
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 26; i++) {
       const wx = originX + rng() * CHUNK_SIZE;
       const wz = originZ + rng() * CHUNK_SIZE;
       if (Math.hypot(wx, wz) < 9) continue;
       const h = getTerrainHeight(wx, wz);
-      if (h < -0.9 || h > 94) continue;
+      if (h < -0.9 || h > 96) continue;
       const n = getTerrainNormal(wx, wz);
       if (n.y < 0.65) continue;
 
+      const bw = getBiomeWeights(wx, wz);
       const scale = 0.65 + rng() * 1.55;
-      rockTransforms.push({
+      const entry = {
         x: wx,
         y: h - 0.28 * scale,
         z: wz,
         scale,
-        rotX: rng() * 0.6,
+        rotX: rng() * 0.5,
         rotY: rng() * Math.PI * 2,
         nx: n.x,
         ny: n.y,
         nz: n.z,
-      });
-      colliders.push({ x: wx, z: wz, radius: 1.08 * scale });
+      };
+      if (bw.dominant === 'tundra' && rng() < 0.52) {
+        entry.y = h - 0.14 * scale;
+        entry.rotX = (rng() - 0.5) * 0.25;
+        iceCrystalTransforms.push(entry);
+        colliders.push({ x: wx, z: wz, radius: 0.92 * scale });
+      } else if (bw.dominant === 'savanna') {
+        sandstoneRockTransforms.push(entry);
+        colliders.push({ x: wx, z: wz, radius: 1.08 * scale });
+      } else {
+        graniteRockTransforms.push(entry);
+        colliders.push({ x: wx, z: wz, radius: 1.08 * scale });
+      }
     }
 
     const applyTreeTransform = (t, idx, trunks, crowns) => {
@@ -1333,56 +1635,36 @@ export class WorldPropsManager {
       if (crowns) crowns.setMatrixAt(idx, dummy.matrix);
     };
 
-    if (pineTransforms.length > 0 && this.pineTrunkGeo && this.pineCrownGeo) {
-      const trunks = new THREE.InstancedMesh(this.pineTrunkGeo, this.trunkMat, pineTransforms.length);
-      const crowns = new THREE.InstancedMesh(this.pineCrownGeo, this.pineCrownMat, pineTransforms.length);
+    const addInstancedTreeSet = (transforms, trunkGeo, trunkMaterial, crownGeo, crownMaterial) => {
+      if (!transforms.length || !trunkGeo || !crownGeo) return;
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMaterial, transforms.length);
+      const crowns = new THREE.InstancedMesh(crownGeo, crownMaterial, transforms.length);
       trunks.castShadow = true;
       trunks.receiveShadow = true;
       crowns.castShadow = true;
       crowns.receiveShadow = true;
-      pineTransforms.forEach((t, idx) => applyTreeTransform(t, idx, trunks, crowns));
+      transforms.forEach((t, idx) => applyTreeTransform(t, idx, trunks, crowns));
       trunks.instanceMatrix.needsUpdate = true;
       crowns.instanceMatrix.needsUpdate = true;
       trunks.computeBoundingSphere();
       crowns.computeBoundingSphere();
       group.add(trunks, crowns);
-    }
+    };
 
-    if (oakTransforms.length > 0 && this.oakTrunkGeo && this.oakCrownGeo) {
-      const trunks = new THREE.InstancedMesh(this.oakTrunkGeo, this.trunkMat, oakTransforms.length);
-      const crowns = new THREE.InstancedMesh(this.oakCrownGeo, this.oakCrownMat, oakTransforms.length);
-      trunks.castShadow = true;
-      trunks.receiveShadow = true;
-      crowns.castShadow = true;
-      crowns.receiveShadow = true;
-      oakTransforms.forEach((t, idx) => applyTreeTransform(t, idx, trunks, crowns));
-      trunks.instanceMatrix.needsUpdate = true;
-      crowns.instanceMatrix.needsUpdate = true;
-      trunks.computeBoundingSphere();
-      crowns.computeBoundingSphere();
-      group.add(trunks, crowns);
-    }
+    addInstancedTreeSet(pineTransforms, this.pineTrunkGeo, this.trunkMat, this.pineCrownGeo, this.pineCrownMat);
+    addInstancedTreeSet(snowPineTransforms, this.pineTrunkGeo, this.trunkMat, this.pineCrownGeo, this.snowPineCrownMat);
+    addInstancedTreeSet(oakTransforms, this.oakTrunkGeo, this.trunkMat, this.oakCrownGeo, this.oakCrownMat);
+    addInstancedTreeSet(willowTransforms, this.willowTrunkGeo, this.trunkMat, this.willowCrownGeo, this.willowCrownMat);
+    addInstancedTreeSet(acaciaTransforms, this.acaciaTrunkGeo, this.acaciaTrunkMat, this.acaciaCrownGeo, this.acaciaCrownMat);
+    addInstancedTreeSet(sakuraTransforms, this.sakuraTrunkGeo, this.sakuraTrunkMat, this.sakuraCrownGeo, this.sakuraCrownMat);
+    addInstancedTreeSet(mapleTransforms, this.mapleTrunkGeo, this.trunkMat, this.mapleCrownGeo, this.mapleCrownMat);
 
-    if (willowTransforms.length > 0 && this.willowTrunkGeo && this.willowCrownGeo) {
-      const trunks = new THREE.InstancedMesh(this.willowTrunkGeo, this.trunkMat, willowTransforms.length);
-      const crowns = new THREE.InstancedMesh(this.willowCrownGeo, this.willowCrownMat, willowTransforms.length);
-      trunks.castShadow = true;
-      trunks.receiveShadow = true;
-      crowns.castShadow = true;
-      crowns.receiveShadow = true;
-      willowTransforms.forEach((t, idx) => applyTreeTransform(t, idx, trunks, crowns));
-      trunks.instanceMatrix.needsUpdate = true;
-      crowns.instanceMatrix.needsUpdate = true;
-      trunks.computeBoundingSphere();
-      crowns.computeBoundingSphere();
-      group.add(trunks, crowns);
-    }
-
-    if (rockTransforms.length > 0) {
-      const rocks = new THREE.InstancedMesh(this.rockGeo, this.rockMat, rockTransforms.length);
+    const addInstancedRocks = (transforms, geo, mat) => {
+      if (!transforms.length) return;
+      const rocks = new THREE.InstancedMesh(geo, mat, transforms.length);
       rocks.castShadow = true;
       rocks.receiveShadow = true;
-      rockTransforms.forEach((t, idx) => {
+      transforms.forEach((t, idx) => {
         dummy.position.set(t.x, t.y, t.z);
         tiltNormal.set(t.nx, t.ny, t.nz).normalize();
         quat.setFromUnitVectors(upVec, tiltNormal);
@@ -1396,7 +1678,11 @@ export class WorldPropsManager {
       rocks.instanceMatrix.needsUpdate = true;
       rocks.computeBoundingSphere();
       group.add(rocks);
-    }
+    };
+
+    addInstancedRocks(graniteRockTransforms, this.rockGeo, this.rockMat);
+    addInstancedRocks(sandstoneRockTransforms, this.rockGeo, this.sandstoneRockMat);
+    addInstancedRocks(iceCrystalTransforms, this.iceCrystalGeo, this.iceCrystalMat);
 
     const isStarterChunk = cx === 0 && cz === 0;
     const isHeroChunk = cx === 0 && cz === -1;
@@ -1422,6 +1708,8 @@ export class WorldPropsManager {
       const wx = originX + rng() * CHUNK_SIZE;
       const wz = originZ + rng() * CHUNK_SIZE;
       if (Math.hypot(wx, wz) < 10) continue;
+      const bw = getBiomeWeights(wx, wz);
+      if (bw.tundra > 0.65) continue;
       const h = getTerrainHeight(wx, wz);
       const n = getTerrainNormal(wx, wz);
       if (h > 2.1 && h < 28 && n.y > 0.85) {
@@ -1521,36 +1809,41 @@ export class WorldPropsManager {
     const grassTransforms = [];
     const flowerTransforms = [];
 
-    const grassAttempts = Math.round(1650 * this.grassDensityMultiplier);
+    const grassAttempts = Math.round(1700 * this.grassDensityMultiplier);
     for (let i = 0; i < grassAttempts; i++) {
       const wx = originX + rng() * CHUNK_SIZE;
       const wz = originZ + rng() * CHUNK_SIZE;
       const h = getTerrainHeight(wx, wz);
-      if (h < 1.35 || h > 40) continue;
+      if (h < 1.35 || h > 42) continue;
       const n = getTerrainNormal(wx, wz);
       if (n.y < 0.85) continue;
+
+      const bw = getBiomeWeights(wx, wz);
+      if (bw.tundra > 0.65 && rng() < 0.55) continue; // Frost barrens have sparser frost-tufts
 
       grassTransforms.push({
         x: wx,
         y: h - 0.04,
         z: wz,
-        scale: 0.78 + rng() * 0.72,
+        scale: (0.78 + rng() * 0.72) * (bw.savanna > 0.5 ? 1.25 : 1.0),
         rotY: rng() * Math.PI * 2,
         nx: n.x,
         ny: n.y,
         nz: n.z,
+        bw,
       });
     }
 
-    const flowerAttempts = Math.round(220 * this.grassDensityMultiplier);
+    const flowerAttempts = Math.round(230 * this.grassDensityMultiplier);
     for (let i = 0; i < flowerAttempts; i++) {
       const wx = originX + rng() * CHUNK_SIZE;
       const wz = originZ + rng() * CHUNK_SIZE;
       const h = getTerrainHeight(wx, wz);
-      if (h < 1.65 || h > 32) continue;
+      if (h < 1.65 || h > 34) continue;
       const n = getTerrainNormal(wx, wz);
       if (n.y < 0.88) continue;
 
+      const bw = getBiomeWeights(wx, wz);
       flowerTransforms.push({
         x: wx,
         y: h - 0.03,
@@ -1561,6 +1854,7 @@ export class WorldPropsManager {
         ny: n.y,
         nz: n.z,
         huePick: rng(),
+        dominant: bw.dominant,
       });
     }
 
@@ -1571,7 +1865,13 @@ export class WorldPropsManager {
       grassMesh.castShadow = false;
       grassMesh.receiveShadow = true;
 
+      const cForest = new THREE.Color(0x6da842);
+      const cSavanna = new THREE.Color(0xd2a44a);
+      const cSakura = new THREE.Color(0x6aa65c);
+      const cTundra = new THREE.Color(0x9fb8b6);
+      const cAutumn = new THREE.Color(0xc47e33);
       const tint = new THREE.Color();
+
       grassTransforms.forEach((t, idx) => {
         dummy.position.set(t.x, t.y, t.z);
         surfNorm.set(t.nx * 0.35, 1.0, t.nz * 0.35).normalize();
@@ -1582,8 +1882,13 @@ export class WorldPropsManager {
         dummy.updateMatrix();
         grassMesh.setMatrixAt(idx, dummy.matrix);
 
-        const v = 0.82 + ((idx * 37) % 100) / 260;
-        tint.setRGB(v, v * 1.04, v * 0.92);
+        const v = 0.84 + ((idx * 37) % 100) / 310;
+        const bw = t.bw;
+        tint.setRGB(
+          (cForest.r * bw.forest + cSavanna.r * bw.savanna + cSakura.r * bw.sakura + cTundra.r * bw.tundra + cAutumn.r * bw.autumn) * v,
+          (cForest.g * bw.forest + cSavanna.g * bw.savanna + cSakura.g * bw.sakura + cTundra.g * bw.tundra + cAutumn.g * bw.autumn) * v,
+          (cForest.b * bw.forest + cSavanna.b * bw.savanna + cSakura.b * bw.sakura + cTundra.b * bw.tundra + cAutumn.b * bw.autumn) * v
+        );
         grassMesh.setColorAt(idx, tint);
       });
       grassMesh.instanceMatrix.needsUpdate = true;
@@ -1608,9 +1913,19 @@ export class WorldPropsManager {
         dummy.updateMatrix();
         flowerMesh.setMatrixAt(idx, dummy.matrix);
 
-        if (t.huePick < 0.45) fColor.setHex(0xffd257);
-        else if (t.huePick < 0.78) fColor.setHex(0xf4f1e6);
-        else fColor.setHex(0xb88cff);
+        if (t.dominant === 'sakura') {
+          fColor.setHex(t.huePick < 0.6 ? 0xffb7cf : 0xffeef4);
+        } else if (t.dominant === 'tundra') {
+          fColor.setHex(t.huePick < 0.6 ? 0xb5e8ff : 0xeef9ff);
+        } else if (t.dominant === 'savanna') {
+          fColor.setHex(t.huePick < 0.55 ? 0xff9d3b : 0xffe066);
+        } else if (t.dominant === 'autumn') {
+          fColor.setHex(t.huePick < 0.55 ? 0xe84d2c : 0xffb84d);
+        } else {
+          if (t.huePick < 0.45) fColor.setHex(0xffd257);
+          else if (t.huePick < 0.78) fColor.setHex(0xf4f1e6);
+          else fColor.setHex(0xb88cff);
+        }
         flowerMesh.setColorAt(idx, fColor);
       });
       flowerMesh.instanceMatrix.needsUpdate = true;
@@ -1654,7 +1969,7 @@ export class WorldPropsManager {
     lintel.castShadow = true;
     lintel.receiveShadow = true;
 
-    const runeRing = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.08, 8, 28), this.runeGlowMat);
+    const runeRing = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.08, 10, 32), this.runeGlowMat);
     runeRing.position.set(0, 3.5, 0);
 
     arch.add(p1, p2, lintel, runeRing);
@@ -1747,16 +2062,80 @@ export class WorldPropsManager {
     return false;
   }
 
+  updateBiomeParticles(dt, elapsed, playerPos) {
+    if (!this.biomeParticleGeo) return;
+    const dominant = getBiomeWeights(playerPos.x, playerPos.z).dominant;
+
+    if (dominant !== this.lastBiomeParticleDominant) {
+      this.lastBiomeParticleDominant = dominant;
+      const colAttr = this.biomeParticleGeo.attributes.color;
+      const cA = new THREE.Color();
+      const cB = new THREE.Color();
+      if (dominant === 'sakura') {
+        cA.setHex(0xffb5cf);
+        cB.setHex(0xffe8f0);
+        this.biomeParticleMat.size = 0.44;
+      } else if (dominant === 'tundra') {
+        cA.setHex(0xeaf7ff);
+        cB.setHex(0xcbe8ff);
+        this.biomeParticleMat.size = 0.36;
+      } else if (dominant === 'savanna') {
+        cA.setHex(0xffd479);
+        cB.setHex(0xf2ab55);
+        this.biomeParticleMat.size = 0.28;
+      } else if (dominant === 'autumn') {
+        cA.setHex(0xe85a2a);
+        cB.setHex(0xf7b239);
+        this.biomeParticleMat.size = 0.42;
+      } else {
+        cA.setHex(0xffe787);
+        cB.setHex(0xb8eb75);
+        this.biomeParticleMat.size = 0.26;
+      }
+      const cTmp = new THREE.Color();
+      for (let i = 0; i < BIOME_PARTICLE_COUNT; i++) {
+        cTmp.copy(cA).lerp(cB, (i * 17 % 100) / 100);
+        colAttr.setXYZ(i, cTmp.r, cTmp.g, cTmp.b);
+      }
+      colAttr.needsUpdate = true;
+    }
+
+    const posAttr = this.biomeParticleGeo.attributes.position;
+    const fallRate =
+      dominant === 'tundra' ? -2.2 :
+      dominant === 'sakura' ? -1.15 :
+      dominant === 'autumn' ? -0.95 :
+      dominant === 'savanna' ? 0.38 : 0.18;
+
+    for (let i = 0; i < BIOME_PARTICLE_COUNT; i++) {
+      const s = this.biomeParticleSeeds[i];
+      s.oy += fallRate * s.speed * dt;
+      if (s.oy < 0.2) s.oy = 16.5;
+      if (s.oy > 17.0) s.oy = 0.5;
+
+      const swirl = elapsed * 0.85 * s.speed + s.phase;
+      s.ox += Math.cos(swirl) * (dominant === 'tundra' ? 2.4 : 1.15) * dt;
+      s.oz += Math.sin(swirl * 0.8) * 1.1 * dt;
+      if (s.ox > 38) s.ox -= 76;
+      if (s.ox < -38) s.ox += 76;
+      if (s.oz > 38) s.oz -= 76;
+      if (s.oz < -38) s.oz += 76;
+
+      posAttr.setXYZ(i, playerPos.x + s.ox, playerPos.y + s.oy - 1.5, playerPos.z + s.oz);
+    }
+    posAttr.needsUpdate = true;
+  }
+
   update(dt, elapsed, playerPos, stagPositions, onShardCollected, waterManager, onFruitForaged) {
     this.grassTimeUniform.value = elapsed;
 
     if (this.meshyNature && typeof this.meshyNature.update === 'function') {
       try {
         this.meshyNature.update(elapsed, playerPos);
-      } catch (_) {
-        // Ignore non-matching external update arg signatures
-      }
+      } catch (_) {}
     }
+
+    this.updateBiomeParticles(dt, elapsed, playerPos);
 
     this.interactors[0].set(playerPos.x, playerPos.y, playerPos.z, 1.95);
     const stagCount = stagPositions ? Math.min(stagPositions.length, MAX_INTERACTORS - 1) : 0;

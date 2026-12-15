@@ -135,43 +135,103 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-// World bounds: 4km x 4km+ explorable (-2200m to +2200m soft border mountains)
-export const WORLD_HALF_EXTENT = 2200;
+// World bounds: 12.8km x 12.8km seamless multi-biome realm (-6400m to +6400m)
+export const WORLD_HALF_EXTENT = 6400;
+
+/**
+ * Computes smooth [0..1] weights for the 5 huge regional biomes:
+ * - forest  (Center & South-Center Whisperwoods + Mirror Pond)
+ * - savanna (East: +X Sunfire Savanna, 6km+ golden plains & mesas)
+ * - sakura  (West: -X Sakura Spirit Valley, 6km+ cherry blossoms & jade hills)
+ * - tundra  (North: -Z Elderfrost Tundra, 6km+ permafrost & glacial peaks)
+ * - autumn  (South: +Z Crimson Maple Highlands, 6km+ amber woods & crags)
+ */
+export function getBiomeWeights(x, z) {
+  const distOrigin = Math.hypot(x, z);
+  if (distOrigin <= 260) {
+    return { forest: 1, savanna: 0, sakura: 0, tundra: 0, autumn: 0, dominant: 'forest' };
+  }
+
+  // Organic domain warp so continental biome borders wind naturally
+  const warpX = fbm2D(x * 0.00045 + 7.1, z * 0.00045 - 13.4, 3) * 190.0;
+  const warpZ = fbm2D(x * 0.00045 - 19.3, z * 0.00045 + 5.7, 3) * 190.0;
+  const wx = x + warpX;
+  const wz = z + warpZ;
+
+  const centralForestMask = 1.0 - smoothstep(260, 520, distOrigin);
+  const wSavannaRaw = smoothstep(320, 620, wx) * (1.0 - centralForestMask);
+  const wSakuraRaw = smoothstep(320, 620, -wx) * (1.0 - centralForestMask);
+  const wTundraRaw = smoothstep(340, 640, -wz) * (1.0 - centralForestMask);
+  const wAutumnRaw = smoothstep(340, 640, wz) * (1.0 - centralForestMask);
+
+  // Give lateral biomes priority outside central basin so N/S/E/W quadrants feel distinct and vast
+  const nsFactor = Math.max(wTundraRaw, wAutumnRaw);
+  const ewFactor = Math.max(wSavannaRaw, wSakuraRaw);
+  let savanna = wSavannaRaw * (1.0 - nsFactor * 0.35);
+  let sakura = wSakuraRaw * (1.0 - nsFactor * 0.35);
+  let tundra = wTundraRaw * (1.0 - ewFactor * 0.35);
+  let autumn = wAutumnRaw * (1.0 - ewFactor * 0.35);
+  let forest = Math.max(centralForestMask, 1.0 - Math.min(1.0, savanna + sakura + tundra + autumn));
+
+  const sum = forest + savanna + sakura + tundra + autumn || 1.0;
+  forest /= sum;
+  savanna /= sum;
+  sakura /= sum;
+  tundra /= sum;
+  autumn /= sum;
+
+  let dominant = 'forest';
+  let best = forest;
+  if (savanna > best) { best = savanna; dominant = 'savanna'; }
+  if (sakura > best) { best = sakura; dominant = 'sakura'; }
+  if (tundra > best) { best = tundra; dominant = 'tundra'; }
+  if (autumn > best) { dominant = 'autumn'; }
+
+  return { forest, savanna, sakura, tundra, autumn, dominant };
+}
 
 /**
  * Deterministic multi-octave terrain height in meters:
- * - Sunken pond/lake depressions (y < 0)
- * - Rolling emerald meadows (y ~ 2..28m)
- * - Towering jagged mountain peaks (y up to ~150m)
+ * - Sunken pond/lake/oasis depressions (y < 0)
+ * - Rolling meadows, sweeping savanna plains, terraced sakura hills, tundra frostfields
+ * - Towering jagged mountain peaks (y up to ~165m)
  */
 export function getTerrainHeight(x, z) {
+  const b = getBiomeWeights(x, z);
+
   // Domain warp for organic winding valleys and mountain ridges
   const warpX = fbm2D(x * 0.00075 + 11.3, z * 0.00075 - 4.7, 3) * 145.0;
   const warpZ = fbm2D(x * 0.00075 - 23.1, z * 0.00075 + 17.9, 3) * 145.0;
   const wx = x + warpX;
   const wz = z + warpZ;
 
-  // 1. Rolling emerald meadow base
+  // 1. Base rolling elevation modulated per biome
   const meadow = fbm2D(wx * 0.0014, wz * 0.0014, 4) * 18.0 + 7.5;
+  const savannaFlats = fbm2D(wx * 0.0009, wz * 0.0009, 3) * 7.0 + 4.8;
+  // Flat-topped sandstone mesas scattered across Savanna
+  const mesaRaw = fbm2D(wx * 0.0016 + 61.5, wz * 0.0016 - 29.2, 3);
+  const savannaMesa = smoothstep(0.32, 0.44, mesaRaw) * 26.0 * b.savanna;
 
   // 2. Winding valley channels (riverbed / valley troughs where |noise| is near 0)
   const valleyRaw = Math.abs(fbm2D(wx * 0.00085 + 5.1, wz * 0.00085 + 9.4, 3));
   const valleyCarve = (1.0 - smoothstep(0.0, 0.24, valleyRaw)) * 14.5;
 
-  // 3. Natural pond & lake basins (y < 0 depressions)
+  // 3. Natural pond, oasis & glacial lake basins (y < 0 depressions)
   const basinRaw = fbm2D(x * 0.0022 - 41.2, z * 0.0022 + 27.8, 3);
-  const pondDepression = smoothstep(0.14, 0.48, basinRaw) * 16.5;
+  const pondDepression = smoothstep(0.14, 0.48, basinRaw) * (b.savanna > 0.5 ? 11.5 : 16.5);
 
   // 4. Mountain massif mask + jagged ridged peaks
   const massifRaw = fbm2D(wx * 0.00062 + 88.2, wz * 0.00062 - 33.6, 3);
   const mountainMask = smoothstep(-0.02, 0.42, massifRaw);
   const jagged = ridged2D(wx * 0.0019 + 3.4, wz * 0.0019 - 8.1, 5);
-  const peaks = Math.pow(jagged, 1.45) * 148.0 * mountainMask;
+  const peakAmp = 148.0 * (1.0 - b.savanna * 0.55 + b.tundra * 0.22);
+  const peaks = Math.pow(jagged, 1.45) * peakAmp * mountainMask;
 
   // 5. Fine rolling undulation
   const detail = fbm2D(x * 0.009, z * 0.009, 3) * 2.4;
 
-  let h = meadow + peaks + detail - valleyCarve - pondDepression;
+  const baseRelief = meadow * (1.0 - b.savanna * 0.72) + savannaFlats * (b.savanna * 0.72);
+  let h = baseRelief + savannaMesa + peaks + detail - valleyCarve - pondDepression;
 
   // Scenic starting vista near (0, 0): gentle ridge overlooking a pond at (18, -58)
   const distSpawn = Math.hypot(x, z);
@@ -188,11 +248,11 @@ export function getTerrainHeight(x, z) {
     h -= pondMask * (h + 5.8) * 0.85;
   }
 
-  // Soft dramatic perimeter mountain wall beyond 2050m to frame the 4.2km x 4.2km world
+  // Soft dramatic perimeter mountain wall beyond 6100m to frame the 12.8km x 12.8km world
   const edgeDist = Math.max(Math.abs(x), Math.abs(z));
-  if (edgeDist > 1950) {
-    const wall = smoothstep(1950, 2350, edgeDist);
-    h += wall * (95.0 + ridged2D(x * 0.003, z * 0.003, 3) * 65.0);
+  if (edgeDist > 6050) {
+    const wall = smoothstep(6050, 6500, edgeDist);
+    h += wall * (110.0 + ridged2D(x * 0.003, z * 0.003, 3) * 75.0);
   }
 
   return h;
@@ -212,11 +272,25 @@ export function getTerrainNormal(x, z, eps = 0.65) {
 }
 
 export function getBiomeName(x, z, h, normalY) {
-  if (h < -0.2) return "Mirror Pond Basin";
-  if (h < 1.8) return "Pebbled Shoreline";
-  if (h > 85) return "Elderfrost Crags";
-  if (h > 46 || normalY < 0.78) return "Highland Granite Cliffs";
-  if (Math.hypot(x, z) < 120) return "Sunlit Overlook";
+  const b = getBiomeWeights(x, z);
+  if (h < -0.2) {
+    if (b.dominant === 'tundra') return 'Glacial Frost Basin';
+    if (b.dominant === 'savanna') return 'Sunfire Oasis';
+    if (b.dominant === 'sakura') return 'Sakura Hot Springs';
+    return 'Mirror Pond Basin';
+  }
+  if (h < 1.8) return b.dominant === 'tundra' ? 'Frozen Shoreline' : 'Pebbled Shoreline';
+  if (h > 85) return 'Elderfrost Crags';
+  if (h > 46 || normalY < 0.78) {
+    if (b.dominant === 'savanna') return 'Redstone Sandstone Mesas';
+    if (b.dominant === 'tundra') return 'Arctic Ice Ridges';
+    return 'Highland Granite Cliffs';
+  }
+  if (Math.hypot(x, z) < 120) return 'Sunlit Overlook';
+  if (b.dominant === 'savanna') return 'Sunfire Savanna';
+  if (b.dominant === 'sakura') return 'Sakura Blossom Valley';
+  if (b.dominant === 'tundra') return 'Elderfrost Tundra';
+  if (b.dominant === 'autumn') return 'Crimson Maple Woods';
   const m = fbm2D(x * 0.003, z * 0.003, 2);
-  return m > 0.08 ? "Emerald Whisperwoods" : "Amberwind Meadows";
+  return m > 0.08 ? 'Emerald Whisperwoods' : 'Amberwind Meadows';
 }

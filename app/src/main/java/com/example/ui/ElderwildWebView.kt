@@ -240,12 +240,17 @@ fun ElderwildWebView(
                         request: WebResourceRequest,
                     ): WebResourceResponse? {
                         val response = assetLoader.shouldInterceptRequest(request.url) ?: return null
-                        val path = request.url.path.orEmpty()
-                        if ((path.endsWith(".js", ignoreCase = true) || path.endsWith(".mjs", ignoreCase = true)) &&
-                            response.mimeType.isNullOrBlank()
-                        ) {
-                            response.mimeType = "application/javascript"
+                        val path = request.url.path.orEmpty().lowercase()
+                        when {
+                            path.endsWith(".js") || path.endsWith(".mjs") -> response.mimeType = "text/javascript"
+                            path.endsWith(".html") -> response.mimeType = "text/html"
+                            path.endsWith(".png") -> response.mimeType = "image/png"
+                            path.endsWith(".ogg") -> response.mimeType = "audio/ogg"
+                            path.endsWith(".glb") -> response.mimeType = "model/gltf-binary"
                         }
+                        val headers = HashMap(response.responseHeaders ?: emptyMap())
+                        headers["Access-Control-Allow-Origin"] = "*"
+                        response.responseHeaders = headers
                         return response
                     }
 

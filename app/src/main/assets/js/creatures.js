@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createSeededRng, getTerrainHeight, getTerrainNormal } from './noise.js';
+import { createSeededRng, getTerrainHeight, getTerrainNormal, getBiomeWeights } from './noise.js';
 import { CHUNK_SIZE } from './terrain.js';
 import {
   MESHY_URLS,
@@ -249,13 +249,47 @@ export class WildlifeManager {
     // 1. Load bundled local rigged .glb wildlife models first (instant offline load)
     this.loadLocalWildlifeGlbs().catch(() => {});
 
-    // 2. Load MeshyCharEngine.js and sculpt organic SDF fantasy creatures
+    // 2. Load MeshyCharEngine.js + MeshyGraphics.js and sculpt organic high-poly SDF fantasy creatures
     try {
-      const loaded = await loadMeshyScript('meshy-char-engine', MESHY_URLS.char, [
-        'MeshyCharEngine',
-        'CharacterEngine',
-        'CharEngine',
+      const [loaded, loadedGfx] = await Promise.all([
+        loadMeshyScript('meshy-char-engine', MESHY_URLS.char, [
+          'MeshyCharEngine',
+          'CharacterEngine',
+          'CharEngine',
+        ]),
+        loadMeshyScript('meshy-graphics', MESHY_URLS.graphics, ['MeshyGraphics']),
       ]);
+
+      const Gfx = loadedGfx ? (loadedGfx.exportValue || loadedGfx.module?.MeshyGraphics) : null;
+      if (Gfx) {
+        if (typeof Gfx.createSkinTextures === 'function') {
+          try {
+            const hideTex = Gfx.createSkinTextures(512);
+            if (hideTex?.bumpMap) {
+              for (const mk of ['stagCoat', 'foxCoat', 'wolfFur', 'golemStone', 'wargFur']) {
+                if (this.mats[mk]) {
+                  this.mats[mk].bumpMap = hideTex.bumpMap;
+                  this.mats[mk].bumpScale = 0.015;
+                  this.mats[mk].needsUpdate = true;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+        if (typeof Gfx.createIrisTexture === 'function') {
+          try {
+            if (this.mats.amberEye) {
+              this.mats.amberEye.map = Gfx.createIrisTexture('#d98622', 256);
+              this.mats.amberEye.needsUpdate = true;
+            }
+            if (this.mats.crimsonEye) {
+              this.mats.crimsonEye.map = Gfx.createIrisTexture('#cc1c1c', 256);
+              this.mats.crimsonEye.needsUpdate = true;
+            }
+          } catch (_) {}
+        }
+      }
+
       const Engine = loaded ? (loaded.exportValue || loaded.module?.MeshyCharEngine) : null;
       if (!Engine || typeof Engine !== 'function') return;
       this.meshyCharEngine = Engine;
@@ -300,9 +334,9 @@ export class WildlifeManager {
         return replacements.some((r) => r.activeCount > 0);
       };
 
-      const buildSdfCreature = (species, spec) => {
+      const buildSdfCreature = (species) => {
         try {
-          const sdf = new Engine(48);
+          const sdf = new Engine(56);
           if (typeof sdf.addMuscleSegment !== 'function' || typeof sdf.compileBody !== 'function') {
             return null;
           }
@@ -316,9 +350,9 @@ export class WildlifeManager {
               .addMuscleSegment({ start: [-0.22, 0.82, 0], end: [-0.24, 0.14, 0], radiusStart: 0.16, radiusEnd: 0.14, blend: 0.09 })
               .addMuscleSegment({ start: [0.22, 0.82, 0], end: [0.24, 0.14, 0], radiusStart: 0.16, radiusEnd: 0.14, blend: 0.09 });
             const root = sdf.compileBody({ skinColor: 0x4d564c, boundingSize: 2.3 });
-            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), this.mats.golemRune);
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 1), this.mats.golemRune);
             core.position.set(0, 1.35, 0.32);
-            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), this.mats.golemRune);
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), this.mats.golemRune);
             eyeL.position.set(-0.08, 1.88, 0.21);
             const eyeR = eyeL.clone();
             eyeR.position.x = 0.08;
@@ -337,11 +371,11 @@ export class WildlifeManager {
               sdf.addTaperedStrand({ points: [[0.1, 1.95, 0], [0.18, 2.22, -0.04]], baseRadius: 0.045, color: 0x1b1824 });
             }
             const root = sdf.compileBody({ skinColor: 0x2a2433, boundingSize: 2.2 });
-            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), this.mats.wraithCore);
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), this.mats.wraithCore);
             eyeL.position.set(-0.06, 1.82, 0.16);
             const eyeR = eyeL.clone();
             eyeR.position.x = 0.06;
-            const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), this.mats.wraithCore);
+            const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), this.mats.wraithCore);
             orb.position.set(0, 1.38, 0.20);
             root.add(eyeL, eyeR, orb);
             return root;
@@ -355,7 +389,7 @@ export class WildlifeManager {
               .addMuscleSegment({ start: [-0.16, 0.66, -0.34], end: [-0.16, 0.10, -0.36], radiusStart: 0.09, radiusEnd: 0.05, blend: 0.07 })
               .addMuscleSegment({ start: [0.16, 0.66, -0.34], end: [0.16, 0.10, -0.36], radiusStart: 0.09, radiusEnd: 0.05, blend: 0.07 });
             const root = sdf.compileBody({ skinColor: 0x1d1a24, boundingSize: 1.65 });
-            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), this.mats.crimsonEye);
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 10), this.mats.crimsonEye);
             eyeL.position.set(-0.08, 0.99, 0.70);
             const eyeR = eyeL.clone();
             eyeR.position.x = 0.08;
@@ -370,7 +404,7 @@ export class WildlifeManager {
 
       for (const species of ['moss_golem', 'ash_wraith', 'shadow_warg']) {
         const spec = CREATURE_SPECS[species];
-        const obj = buildSdfCreature(species, spec);
+        const obj = buildSdfCreature(species);
         if (!obj) continue;
         if (!bakeMarchingCubesToStaticMesh(obj)) continue;
         obj.updateMatrixWorld(true);
@@ -396,6 +430,7 @@ export class WildlifeManager {
       for (const ent of this.entities) {
         if (!ent.hasMeshyModel && !ent.isGlb && this.meshyCreatureTemplates.has(ent.species)) {
           const clone = this.meshyCreatureTemplates.get(ent.species).clone(true);
+          this.applyBiomeTintToModel(clone, ent.species, ent.biomeVariant);
           while (ent.modelPivot.children.length > 0) {
             ent.modelPivot.remove(ent.modelPivot.children[0]);
           }
@@ -457,7 +492,7 @@ export class WildlifeManager {
                   // Upgrade any already-spawned entities of this species
                   for (const ent of this.entities) {
                     if (ent.species === species && !ent.isGlb) {
-                      const upgraded = this.instantiateGlbCreature(species);
+                      const upgraded = this.instantiateGlbCreature(species, ent.biomeVariant);
                       if (upgraded) {
                         while (ent.modelPivot.children.length > 0) {
                           ent.modelPivot.remove(ent.modelPivot.children[0]);
@@ -482,10 +517,45 @@ export class WildlifeManager {
     );
   }
 
-  instantiateGlbCreature(species) {
+  applyBiomeTintToModel(root, species, variant) {
+    if (!variant || variant === 'forest') return;
+    let tintHex = null;
+    if (variant === 'tundra') {
+      if (species === 'fox' || species === 'wolf') tintHex = 0xe8f3f8;
+      else if (species === 'moss_golem') tintHex = 0x9cd6eb;
+      else if (species === 'stag') tintHex = 0xc9d2d8;
+    } else if (variant === 'savanna') {
+      if (species === 'stag') tintHex = 0xd9a156;
+      else if (species === 'fox') tintHex = 0xe3b468;
+      else if (species === 'moss_golem') tintHex = 0x8f5638;
+    } else if (variant === 'sakura') {
+      if (species === 'fox') tintHex = 0xffdbe8;
+      else if (species === 'stag') tintHex = 0xf2d9d4;
+      else if (species === 'stork') tintHex = 0xffeef4;
+    } else if (variant === 'autumn') {
+      if (species === 'stag') tintHex = 0xb55a30;
+      else if (species === 'moss_golem') tintHex = 0x824c28;
+    }
+    if (!tintHex) return;
+
+    root.traverse((child) => {
+      if (!child.isMesh || !child.material) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      const cloned = mats.map((m) => {
+        if (!m.isMaterial || (m.emissiveIntensity && m.emissiveIntensity > 1.0)) return m;
+        const c = m.clone();
+        c.color.lerp(new THREE.Color(tintHex), 0.58);
+        return c;
+      });
+      child.material = Array.isArray(child.material) ? cloned : cloned[0];
+    });
+  }
+
+  instantiateGlbCreature(species, variant = 'forest') {
     const tpl = this.glbCreatureTemplates.get(species);
     if (!tpl) return null;
     const clone = SkeletonUtils.clone(tpl.scene);
+    this.applyBiomeTintToModel(clone, species, variant);
     const pivot = new THREE.Group();
     pivot.add(clone);
 
@@ -508,14 +578,16 @@ export class WildlifeManager {
    * Generates a detailed, articulated 3D creature model with PBR shading,
    * joints, horns/antlers/tusks/wings, and expressive eyes for every species.
    */
-  buildCreature3DModel(species) {
+  buildCreature3DModel(species, variant = 'forest') {
     if (this.glbCreatureTemplates.has(species)) {
-      const hit = this.instantiateGlbCreature(species);
+      const hit = this.instantiateGlbCreature(species, variant);
       if (hit) return hit;
     }
     if (this.meshyCreatureTemplates.has(species)) {
       const pivot = new THREE.Group();
-      pivot.add(this.meshyCreatureTemplates.get(species).clone(true));
+      const clone = this.meshyCreatureTemplates.get(species).clone(true);
+      this.applyBiomeTintToModel(clone, species, variant);
+      pivot.add(clone);
       return { pivot, parts: null, hasMeshyModel: true, isGlb: false, mixer: null, actions: null, activeAction: null };
     }
 
@@ -860,20 +932,43 @@ export class WildlifeManager {
     return { pivot, parts: { bodyGroup, headPivot, armL, armR, legs, isBiped: true, isGolem, isWraith }, hasMeshyModel: false };
   }
 
-  spawnEntity(chunkList, species, x, y, z, herdCenterX, herdCenterZ, rng) {
+  getVariantDisplayName(species, specName, variant) {
+    if (variant === 'tundra') {
+      if (species === 'fox') return 'Arctic Snow Fox';
+      if (species === 'wolf') return 'Frostfang Wolf';
+      if (species === 'moss_golem') return 'Glacier Sentinel';
+      if (species === 'stag') return 'Elderfrost Elk';
+    } else if (variant === 'savanna') {
+      if (species === 'stag') return 'Sunfire Gazelle';
+      if (species === 'fox') return 'Golden Jackal';
+      if (species === 'moss_golem') return 'Redstone Colossus';
+      if (species === 'boar') return 'Savanna Warthog';
+    } else if (variant === 'sakura') {
+      if (species === 'fox') return 'Sakura Spirit Fox';
+      if (species === 'stork') return 'Blossom Crane';
+      if (species === 'moss_golem') return 'Jade Shrine Guardian';
+    } else if (variant === 'autumn') {
+      if (species === 'stag') return 'Crimsonhart Stag';
+      if (species === 'moss_golem') return 'Amberbark Guardian';
+    }
+    return specName;
+  }
+
+  spawnEntity(chunkList, species, x, y, z, herdCenterX, herdCenterZ, rng, biomeVariant = 'forest') {
     const spec = CREATURE_SPECS[species] || CREATURE_SPECS.stag;
     const root = new THREE.Group();
     const modelPivot = new THREE.Group();
     root.add(modelPivot);
     root.position.set(x, y, z);
 
-    const visual = this.buildCreature3DModel(species);
+    const visual = this.buildCreature3DModel(species, biomeVariant);
     modelPivot.add(visual.pivot);
 
     const ent = {
       id: `${species}_${Math.round(x)}_${Math.round(z)}_${Math.floor(rng() * 9999)}`,
       species,
-      name: spec.name,
+      biomeVariant,
+      name: this.getVariantDisplayName(species, spec.name, biomeVariant),
       disposition: spec.disposition, // 'passive' | 'neutral' | 'hostile'
       provoked: false,
       isBird: spec.isBird,
@@ -929,93 +1024,98 @@ export class WildlifeManager {
     const originZ = cz * CHUNK_SIZE;
     const list = [];
 
+    const chunkCenterX = originX + CHUNK_SIZE * 0.5;
+    const chunkCenterZ = originZ + CHUNK_SIZE * 0.5;
+    const chunkBiome = getBiomeWeights(chunkCenterX, chunkCenterZ).dominant;
+
     const isStarterChunk = cx === 0 && cz === 0;
     const isHeroPondChunk = cx === 0 && cz === -1;
 
     if (isStarterChunk) {
-      // Passive Wild Stag Herd & Fox on sunlit meadow
       for (let i = 0; i < 3; i++) {
         const hx = -14 + i * 4.5 + (rng() - 0.5) * 3;
         const hz = -28 + (rng() - 0.5) * 6;
-        this.spawnEntity(list, 'stag', hx, Math.max(0.2, getTerrainHeight(hx, hz)), hz, -14, -28, rng);
+        this.spawnEntity(list, 'stag', hx, Math.max(0.2, getTerrainHeight(hx, hz)), hz, -14, -28, rng, 'forest');
       }
-      this.spawnEntity(list, 'fox', 13, getTerrainHeight(13, -24), -24, 13, -24, rng);
+      this.spawnEntity(list, 'fox', 13, getTerrainHeight(13, -24), -24, 13, -24, rng, 'forest');
 
-      // Neutral Ironhorn Boar & Timber Wolf near outer meadow edge (won't attack unless provoked!)
       const bx = -24;
       const bz = -18;
-      this.spawnEntity(list, 'boar', bx, getTerrainHeight(bx, bz), bz, bx, bz, rng);
+      this.spawnEntity(list, 'boar', bx, getTerrainHeight(bx, bz), bz, bx, bz, rng, 'forest');
       const wx = 26;
       const wz = -22;
-      this.spawnEntity(list, 'wolf', wx, getTerrainHeight(wx, wz), wz, wx, wz, rng);
+      this.spawnEntity(list, 'wolf', wx, getTerrainHeight(wx, wz), wz, wx, wz, rng, 'forest');
 
-      // Hostile Blighted Raider patrolling a ridge away from immediate spawn
       const ix = 42;
       const iz = -46;
-      this.spawnEntity(list, 'thorn_imp', ix, getTerrainHeight(ix, iz), iz, ix, iz, rng);
+      this.spawnEntity(list, 'thorn_imp', ix, getTerrainHeight(ix, iz), iz, ix, iz, rng, 'forest');
     }
 
     if (isHeroPondChunk) {
-      // Hero Pond: Stags, Moss Guardian by the ancient shrine, Shadow Warg across ridge, & Soaring Flocks
       for (let i = 0; i < 2; i++) {
         const hx = 34 + i * 5;
         const hz = -54 + i * 4;
-        this.spawnEntity(list, 'stag', hx, Math.max(0.2, getTerrainHeight(hx, hz)), hz, 34, -54, rng);
+        this.spawnEntity(list, 'stag', hx, Math.max(0.2, getTerrainHeight(hx, hz)), hz, 34, -54, rng, 'forest');
       }
-      this.spawnEntity(list, 'moss_golem', -12, getTerrainHeight(-12, -38), -38, -12, -38, rng);
-      this.spawnEntity(list, 'shadow_warg', -32, getTerrainHeight(-32, -64), -64, -32, -64, rng);
+      this.spawnEntity(list, 'moss_golem', -12, getTerrainHeight(-12, -38), -38, -12, -38, rng, 'forest');
+      this.spawnEntity(list, 'shadow_warg', -32, getTerrainHeight(-32, -64), -64, -32, -64, rng, 'forest');
 
-      this.spawnEntity(list, 'flamingo', 18, 22, -68, 18, -68, rng);
-      this.spawnEntity(list, 'flamingo', 24, 24, -64, 18, -68, rng);
-      this.spawnEntity(list, 'stork', 10, 28, -74, 18, -68, rng);
-      this.spawnEntity(list, 'parrot', 6, 19, -52, 12, -56, rng);
+      this.spawnEntity(list, 'flamingo', 18, 22, -68, 18, -68, rng, 'forest');
+      this.spawnEntity(list, 'flamingo', 24, 24, -64, 18, -68, rng, 'forest');
+      this.spawnEntity(list, 'stork', 10, 28, -74, 18, -68, rng, 'forest');
+      this.spawnEntity(list, 'parrot', 6, 19, -52, 12, -56, rng, 'forest');
     }
 
-    if (!isStarterChunk && !isHeroPondChunk && minY < 55) {
-      // 1. Passive Stag Herd
-      if (rng() < 0.48) {
+    if (!isStarterChunk && !isHeroPondChunk && minY < 62) {
+      // 1. Passive Stag / Gazelle / Elk Herd
+      if (rng() < 0.50) {
         const cxSpot = originX + CHUNK_SIZE * (0.25 + rng() * 0.5);
         const czSpot = originZ + CHUNK_SIZE * (0.25 + rng() * 0.5);
         const h = getTerrainHeight(cxSpot, czSpot);
         const n = getTerrainNormal(cxSpot, czSpot);
-        if (h > 1.0 && h < 34 && n.y > 0.86) {
+        if (h > 1.0 && h < 36 && n.y > 0.86) {
           const herdSize = 2 + (rng() < 0.4 ? 1 : 0);
           for (let i = 0; i < herdSize; i++) {
             const hx = cxSpot + (rng() - 0.5) * 14;
             const hz = czSpot + (rng() - 0.5) * 14;
             const hy = getTerrainHeight(hx, hz);
-            if (hy > 0.3 && hy < 38) {
-              this.spawnEntity(list, 'stag', hx, hy, hz, cxSpot, czSpot, rng);
+            if (hy > 0.3 && hy < 40) {
+              this.spawnEntity(list, 'stag', hx, hy, hz, cxSpot, czSpot, rng, chunkBiome);
             }
           }
         }
       }
 
-      // 2. Passive Fox
-      if (rng() < 0.42) {
+      // 2. Passive Biome Fox (Snow Fox / Spirit Fox / Jackal / Meadow Fox)
+      if (rng() < 0.45) {
         const fx = originX + CHUNK_SIZE * (0.2 + rng() * 0.6);
         const fz = originZ + CHUNK_SIZE * (0.2 + rng() * 0.6);
         const fh = getTerrainHeight(fx, fz);
         const fn = getTerrainNormal(fx, fz);
-        if (fh > 0.8 && fh < 42 && fn.y > 0.82) {
-          this.spawnEntity(list, 'fox', fx, fh, fz, fx, fz, rng);
+        if (fh > 0.8 && fh < 44 && fn.y > 0.82) {
+          this.spawnEntity(list, 'fox', fx, fh, fz, fx, fz, rng, chunkBiome);
         }
       }
 
-      // 3. Neutral Mobs (Ironhorn Boar / Timber Wolf / Moss Guardian)
-      if (rng() < 0.56) {
+      // 3. Neutral Mobs (Ironhorn Boar / Timber or Frost Wolf / Moss or Glacier Sentinel)
+      if (rng() < 0.58) {
         const nx = originX + CHUNK_SIZE * (0.2 + rng() * 0.6);
         const nz = originZ + CHUNK_SIZE * (0.2 + rng() * 0.6);
         const nh = getTerrainHeight(nx, nz);
         const nn = getTerrainNormal(nx, nz);
-        if (nh > 1.2 && nh < 44 && nn.y > 0.80) {
+        if (nh > 1.2 && nh < 46 && nn.y > 0.80) {
           const pick = rng();
-          const neutralSpecies = pick < 0.42 ? 'boar' : pick < 0.78 ? 'wolf' : 'moss_golem';
-          this.spawnEntity(list, neutralSpecies, nx, nh, nz, nx, nz, rng);
-          if (neutralSpecies === 'wolf' && rng() < 0.55) {
+          const neutralSpecies =
+            chunkBiome === 'tundra'
+              ? (pick < 0.62 ? 'wolf' : 'moss_golem')
+              : chunkBiome === 'savanna'
+                ? (pick < 0.55 ? 'boar' : 'moss_golem')
+                : pick < 0.42 ? 'boar' : pick < 0.78 ? 'wolf' : 'moss_golem';
+          this.spawnEntity(list, neutralSpecies, nx, nh, nz, nx, nz, rng, chunkBiome);
+          if (neutralSpecies === 'wolf' && rng() < 0.58) {
             const wx2 = nx + 4.5;
             const wz2 = nz + 3.5;
-            this.spawnEntity(list, 'wolf', wx2, getTerrainHeight(wx2, wz2), wz2, nx, nz, rng);
+            this.spawnEntity(list, 'wolf', wx2, getTerrainHeight(wx2, wz2), wz2, nx, nz, rng, chunkBiome);
           }
         }
       }
@@ -1028,22 +1128,29 @@ export class WildlifeManager {
         const en = getTerrainNormal(ex, ez);
         if (eh > 1.5 && eh < 65 && en.y > 0.76) {
           const hostileSpecies = eh > 28 ? 'ash_wraith' : rng() < 0.5 ? 'shadow_warg' : 'thorn_imp';
-          this.spawnEntity(list, hostileSpecies, ex, eh, ez, ex, ez, rng);
+          this.spawnEntity(list, hostileSpecies, ex, eh, ez, ex, ez, rng, chunkBiome);
         }
       }
 
       // 5. Soaring Bird Flocks
-      if (rng() < 0.54) {
+      if (rng() < 0.56) {
         const bx = originX + CHUNK_SIZE * (0.3 + rng() * 0.4);
         const bz = originZ + CHUNK_SIZE * (0.3 + rng() * 0.4);
-        const birdTypes = minY < 0 ? ['flamingo', 'stork', 'parrot'] : ['stork', 'parrot'];
+        const birdTypes =
+          chunkBiome === 'sakura'
+            ? ['stork', 'flamingo']
+            : chunkBiome === 'tundra'
+              ? ['stork']
+              : minY < 0
+                ? ['flamingo', 'stork', 'parrot']
+                : ['stork', 'parrot'];
         const species = birdTypes[Math.floor(rng() * birdTypes.length)];
         const flockCount = 2 + (rng() < 0.4 ? 1 : 0);
         for (let i = 0; i < flockCount; i++) {
           const sx = bx + (rng() - 0.5) * 18;
           const sz = bz + (rng() - 0.5) * 18;
           const ground = Math.max(0, getTerrainHeight(sx, sz));
-          this.spawnEntity(list, species, sx, ground + 22 + rng() * 14, sz, bx, bz, rng);
+          this.spawnEntity(list, species, sx, ground + 22 + rng() * 14, sz, bx, bz, rng, chunkBiome);
         }
       }
     }

@@ -31,7 +31,7 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "./vendor/three/build/three.module.js",
+        "three": "./vendor/three/core/three.module.js",
         "three/addons/": "./vendor/three/examples/jsm/",
         "meshy-char-engine": "./vendor/meshy/MeshyCharEngine.js",
         "meshy-nature-engine": "./vendor/meshy/MeshyNatureEngine.js",
@@ -53,11 +53,20 @@
           }
         } catch (_) {}
       }
+      window.__ELDERWILD_NOTIFY_BOOT_ERROR__ = notifyBootError;
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.onLoadProgress) {
+          window.AndroidBridge.onLoadProgress(10, 'Loading 3D Engine Modules…');
+        }
+      } catch (_) {}
       window.addEventListener('error', function (ev) {
         if (!window.__ELDERWILD_BOOTED__) {
-          notifyBootError((ev && (ev.message || (ev.error && ev.error.message))) || 'Script load error');
+          var targetSrc = ev && ev.target && (ev.target.src || ev.target.href);
+          var detail = (ev && (ev.message || (ev.error && ev.error.message))) ||
+            (targetSrc ? ('Failed to load module: ' + targetSrc) : 'Script load error');
+          notifyBootError(detail);
         }
-      });
+      }, true);
       window.addEventListener('unhandledrejection', function (ev) {
         if (!window.__ELDERWILD_BOOTED__) {
           var reason = ev && ev.reason;
@@ -66,11 +75,11 @@
       });
       setTimeout(function () {
         if (!window.__ELDERWILD_BOOTED__) {
-          notifyBootError('3D engine module failed to initialize within 12s');
+          notifyBootError('3D engine module failed to initialize within 20s');
         }
-      }, 12000);
+      }, 20000);
     })();
   </script>
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="./js/main.js" onerror="window.__ELDERWILD_NOTIFY_BOOT_ERROR__ && window.__ELDERWILD_NOTIFY_BOOT_ERROR__('Failed to load main.js module')"></script>
 </body>
 </html>
